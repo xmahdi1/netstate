@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  verify:
+    name: Verify Go and workflows
+    if: ${{ toJSON(github.event.repository.private) == 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check formatting, vet, tests, race detector, and build
+        run: make check
+      - name: Validate workflow syntax
+        run: |
+          GOBIN="$RUNNER_TEMP/netstate-tools" go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          make workflow-check ACTIONLINT="$RUNNER_TEMP/netstate-tools/actionlint"
+      - name: Compile Linux AMD64 and ARM64
+        run: make build-linux
