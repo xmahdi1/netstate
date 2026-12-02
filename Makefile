@@ -4,9 +4,18 @@ ACTIONLINT ?= actionlint
 GOVULNCHECK ?= govulncheck
 BUILD_DIR ?= bin
 
-.PHONY: check fmt-check vet test race build build-linux workflow-check vulncheck release-preview
+.PHONY: check toolchain-check fmt-check vet test race build build-linux workflow-check vulncheck release-preview
 
 check: fmt-check vet test race build
+
+toolchain-check:
+	@expected=$$(awk '$$1 == "go" { print "go" $$2; exit }' go.mod) && \
+	actual=$$(GOTOOLCHAIN=local $(GO) env GOVERSION) && \
+	printf 'Go toolchain: %s (go.mod: %s)\n' "$$actual" "$$expected" && \
+	if [ "$$actual" != "$$expected" ]; then \
+		printf 'Install the Go release selected in go.mod.\n' >&2; \
+		exit 1; \
+	fi
 
 fmt-check:
 	@unformatted=$$(git ls-files -z --cached --others --exclude-standard -- '*.go' | xargs -0 "$(GOFMT)" -l) && \
