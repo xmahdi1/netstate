@@ -30,6 +30,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Verify the Go release against go.mod
+        run: make toolchain-check
       - name: Check formatting, vet, tests, race detector, and build
         run: make check
       - name: Validate workflow syntax
