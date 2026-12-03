@@ -1,0 +1,117 @@
+package intent
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+const (
+	maxSourceFiles    = 128
+	maxWorkspaceBytes = 16 << 20
+)
+
+type LoadedWorkspace struct {
+	Workspace Workspace
+	Devices   []Device
+}
+
+// LoadWorkspace reads a manifest and its listed device documents in file order.
+// Each source path is relative to the manifest's directory.
+func LoadWorkspace(filename string) (LoadedWorkspace, error) {
+	directory := filepath.Dir(filename)
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		return LoadedWorkspace{}, fmt.Errorf("%s: %w", filename, err)
+	}
+	defer root.Close()
+
+	var result LoadedWorkspace
+	usedBytes, err := loadFile(root, filepath.Base(filename), maxWorkspaceBytes, false, func(data []byte) error {
+		var err error
+		result.Workspace, err = decodeWorkspace(data)
+		return err
+	})
+	if err != nil {
+		return LoadedWorkspace{}, fmt.Errorf("%s: %w", filename, err)
+	}
+	sources := result.Workspace.Spec.Sources
+	if len(sources) > maxSourceFiles {
+		return LoadedWorkspace{}, fmt.Errorf("%s: spec.sources exceeds %d files", filename, maxSourceFiles)
+	}
+	for i, source := range sources {
+		if !fs.ValidPath(source) || source == "." || strings.ContainsAny(source, "\\:") {
+			return LoadedWorkspace{}, fmt.Errorf("%s: spec.sources[%d] must be a relative file path within the workspace", filename, i)
+		}
+		local, err := filepath.Localize(source)
+		if err != nil {
+			return LoadedWorkspace{}, fmt.Errorf("%s: spec.sources[%d]: %w", filename, i, err)
+		}
+		size, err := loadFile(root, local, maxWorkspaceBytes-usedBytes, true, func(data []byte) error {
+			device, err := decodeDevice(data)
+			if err == nil {
+				result.Devices = append(result.Devices, device)
+			}
+			return err
+		})
+		if err != nil {
+			return LoadedWorkspace{}, fmt.Errorf("%s: %w", filepath.Join(directory, local), err)
+		}
+		usedBytes += size
+	}
+	return result, nil
+}
+
+func loadFile(root *os.Root, name string, remaining int, multiDocument bool, visit func([]byte) error) (int, error) {
+	extension := strings.ToLower(filepath.Ext(name))
+	switch extension {
+	case ".json", ".yaml", ".yml":
+	default:
+		return 0, errors.New("expected a .json, .yaml, or .yml file")
+	}
+	limit := min(maxFileBytes, remaining)
+	data, err := readRegularFile(root, name, limit)
+	if err != nil {
+		return 0, err
+	}
+	if len(data) > limit {
+		if limit < maxFileBytes {
+			return 0, fmt.Errorf("workspace exceeds %d bytes", maxWorkspaceBytes)
+		}
+		return 0, fmt.Errorf("file exceeds %d bytes", maxFileBytes)
+	}
+	if extension == ".json" {
+		if err := checkJSON(data); err != nil {
+			return 0, err
+		}
+		return len(data), visit(data)
+	}
+	return len(data), readYAML(data, multiDocument, visit)
+}
+
+func readRegularFile(root *os.Root, name string, limit int) ([]byte, error) {
+	info, err := root.Stat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("expected a regular file")
+	}
+	file, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err = file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("expected a regular file")
+	}
+	return io.ReadAll(io.LimitReader(file, int64(limit)+1))
+}
