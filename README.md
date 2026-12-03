@@ -14,6 +14,8 @@ go run ./cmd/netstate --help
 go run ./cmd/netstate --version
 ~~~
 
+`netstate version` also prints the build version. Exit status 0 means success, 1 means an operation failed or was canceled, and 2 means invalid arguments or an unavailable command.
+
 Run `make check` for formatting, vet, unit tests, the race detector, and a build. See [Contributing](CONTRIBUTING.md) for tool setup and additional checks.
 
 ## Intended architecture
