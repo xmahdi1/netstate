@@ -6,3 +6,4 @@
 - Added local checks and GitHub workflows for builds, security analysis, and release previews.
 - CI verifies the installed Go release against the version declared in go.mod.
 - Added architecture decision records and documented component, error, and compatibility boundaries.
+- Added a version command and shared application service while keeping the existing help and version flags.
