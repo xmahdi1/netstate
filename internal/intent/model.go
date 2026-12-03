@@ -2,11 +2,8 @@
 package intent
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"regexp"
 )
 
@@ -56,8 +53,15 @@ var (
 
 // ParseWorkspace decodes a JSON workspace without opening any listed sources.
 func ParseWorkspace(data []byte) (Workspace, error) {
+	if err := checkJSON(data); err != nil {
+		return Workspace{}, err
+	}
+	return decodeWorkspace(data)
+}
+
+func decodeWorkspace(data []byte) (Workspace, error) {
 	var workspace Workspace
-	if err := decodeDocument(data, &workspace); err != nil {
+	if err := decodeVersioned(data, &workspace); err != nil {
 		return Workspace{}, err
 	}
 	if err := workspace.Document.validate(WorkspaceKind); err != nil {
@@ -71,8 +75,15 @@ func ParseWorkspace(data []byte) (Workspace, error) {
 
 // ParseDevice decodes a JSON device and checks its driver reference syntax.
 func ParseDevice(data []byte) (Device, error) {
+	if err := checkJSON(data); err != nil {
+		return Device{}, err
+	}
+	return decodeDevice(data)
+}
+
+func decodeDevice(data []byte) (Device, error) {
 	var device Device
-	if err := decodeDocument(data, &device); err != nil {
+	if err := decodeVersioned(data, &device); err != nil {
 		return Device{}, err
 	}
 	if err := device.Document.validate(DeviceKind); err != nil {
@@ -88,26 +99,11 @@ func ParseDevice(data []byte) (Device, error) {
 }
 
 func (document Document) validate(kind Kind) error {
-	if document.APIVersion != V1Alpha1 {
-		return fmt.Errorf("apiVersion must be %q", V1Alpha1)
-	}
 	if document.Kind != kind {
 		return fmt.Errorf("kind must be %q", kind)
 	}
 	if !namePattern.MatchString(string(document.Metadata.Name)) {
 		return errors.New("metadata.name must contain lowercase letters or digits separated by optional hyphens")
-	}
-	return nil
-}
-
-func decodeDocument(data []byte, target any) error {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
-		return fmt.Errorf("decode intent: %w", err)
-	}
-	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
-		return errors.New("expected a single JSON document")
 	}
 	return nil
 }
