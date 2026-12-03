@@ -2,11 +2,13 @@
 
 NetState is a Go project for managing networks as code. The goal is to describe desired network state once and use platform drivers to manage physical, virtual, and cloud environments.
 
-The current checkout is a repository bootstrap with a CLI that prints help and version information. It does not configure or connect to network devices.
+NetState is in early development. The CLI provides help and version output. The code also includes an experimental JSON model for workspace and device documents and a mock driver used by offline tests.
+
+YAML loading, intent compilation, live discovery, configuration planning, deployment, rollback, and the REST API are still planned. Running the CLI or tests requires no device or cloud account.
 
 ## Build and run
 
-Install Go 1.27.4. The bootstrap CLI builds with the Go standard library.
+Install the Go release listed in [`go.mod`](go.mod). The CLI builds with the Go standard library.
 
 ~~~sh
 go build ./...
