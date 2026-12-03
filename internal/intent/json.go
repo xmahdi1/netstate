@@ -57,3 +57,16 @@ func decodeVersioned(data []byte, target any) error {
 		return fmt.Errorf("apiVersion must be %q", V1Alpha1)
 	}
 }
+
+func (management *ManagementSpec) UnmarshalJSON(data []byte) error {
+	type fields ManagementSpec
+	var decoded fields
+	if err := json.Unmarshal(data, &decoded, json.RejectUnknownMembers(true)); err != nil {
+		return err
+	}
+	if !decoded.Address.IsValid() || decoded.Address.Zone() != "" {
+		return errors.New("address must be an IPv4 or IPv6 literal without a zone")
+	}
+	*management = ManagementSpec(decoded)
+	return nil
+}

@@ -8,4 +8,12 @@ The internal loader accepts a single `Workspace` manifest in `.yaml`, `.yml`, or
 
 Source paths are relative to the manifest directory and use forward slashes. The loader rejects URLs, parent-directory traversal, and symlinks that escape that directory. Files are limited to 1 MiB each, with up to 128 source files and 16 MiB per workspace. Documents may nest up to 32 levels. Field names are case-sensitive. Duplicate fields, unknown fields, unsupported versions, YAML aliases and anchors, and custom YAML tags are errors.
 
-The loader only reads local files. It leaves driver references unresolved, and the document format has no fields for addresses or credentials. CLI workspace commands are planned.
+The loader only reads local files. It leaves driver references unresolved. CLI workspace commands are planned.
+
+## Canonical workspace
+
+The canonical representation identifies each resource by workspace name, kind, scope, and resource name. Devices can specify `metadata.scope`, which follows the same naming rules as `metadata.name`. Omitting the scope places the device in the workspace's default scope. Duplicate device identities are errors, even if their other fields differ.
+
+Optional `spec.management.address` accepts an IPv4 or IPv6 literal. IPv6 uses compressed notation in the canonical output, and IPv4-mapped IPv6 becomes IPv4. Address zones, prefixes, and hostnames are rejected. The loader keeps typed driver references and sorts canonical devices by scope and name, so reordering or renaming source files does not change the result.
+
+An omitted management address leaves that address unmanaged. Observation state is separate. Unknown means the system has no evidence, while absent means an observation confirmed the resource was missing. The offline mock reports unknown.

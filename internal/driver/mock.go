@@ -12,9 +12,9 @@ const (
 	MockDeviceName Feature          = "mock.device-name"
 )
 
-type ObservationState uint8
+type ObservationState = intent.ObservationState
 
-const ObservationUnknown ObservationState = 0
+const ObservationUnknown = intent.ObservationUnknown
 
 // Mock produces synthetic previews and has no access to device state.
 type Mock struct{}

@@ -4,6 +4,7 @@ package intent
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"regexp"
 )
 
@@ -19,7 +20,8 @@ const (
 )
 
 type Metadata struct {
-	Name Name `json:"name"`
+	Name  Name `json:"name"`
+	Scope Name `json:"scope,omitempty"`
 }
 
 type Document struct {
@@ -43,7 +45,12 @@ type Device struct {
 }
 
 type DeviceSpec struct {
-	Driver DriverRef `json:"driver"`
+	Driver     DriverRef      `json:"driver"`
+	Management ManagementSpec `json:"management,omitzero"`
+}
+
+type ManagementSpec struct {
+	Address netip.Addr `json:"address"`
 }
 
 var (
@@ -104,6 +111,14 @@ func (document Document) validate(kind Kind) error {
 	}
 	if !namePattern.MatchString(string(document.Metadata.Name)) {
 		return errors.New("metadata.name must contain lowercase letters or digits separated by optional hyphens")
+	}
+	if document.Metadata.Scope != "" {
+		if kind == WorkspaceKind {
+			return errors.New("metadata.scope is only supported on devices")
+		}
+		if !namePattern.MatchString(string(document.Metadata.Scope)) {
+			return errors.New("metadata.scope must contain lowercase letters or digits separated by optional hyphens")
+		}
 	}
 	return nil
 }
