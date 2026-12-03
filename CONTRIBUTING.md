@@ -1,8 +1,32 @@
 # Contributing
 
-Use the Go version in `go.mod`. CI installs that release and verifies it before running the build checks. Install Git, Go, and Make. The race detector also needs a supported C compiler.
+## Set up a checkout
 
-Start a short-lived branch from current `main` for one issue. Reference the issue in the pull request and describe the behavior change, tests run, and any security or compatibility implications.
+Install Git, Make, the Go release listed in `go.mod`, and a C compiler supported by the Go race detector. To try the project locally, run the following.
+
+~~~sh
+git clone https://github.com/xmahdi1/netstate.git
+cd netstate
+make toolchain-check
+make check
+go run ./cmd/netstate --version
+~~~
+
+`make check` runs formatting checks, vet, unit tests, race tests, and a build. These checks use synthetic fixtures and run locally without device credentials or network infrastructure.
+
+## Send a change
+
+Pick an open issue and coordinate with the maintainer before starting work. If you have write access, use the repository you cloned above. Otherwise fork the repository on GitHub and clone your fork so `origin` points to a repository you can push to.
+
+~~~sh
+git switch main
+git pull --ff-only
+git switch -c docs/clarify-setup
+~~~
+
+If you are working from a fork, sync its `main` with NetState on GitHub before pulling. Use a short branch name that describes the change. Review the diff, stage the files you want to send, and sign off your commit with `git commit -s` to certify the [Developer Certificate of Origin](https://developercertificate.org/).
+
+Push with `git push -u origin HEAD` and open a pull request against `xmahdi1/netstate:main`. Explain the change, list the checks you ran, and mention relevant compatibility or security implications. Use `Closes #123` when the PR completes issue #123, or `Refs #123` when it addresses part of it. Follow the review and CI status on the PR.
 
 ## Review and merge
 
@@ -14,13 +38,9 @@ While the repository has one maintainer, the owner reviews the diff and check re
 
 To undo a merged change, branch from current `main`, revert the squash commit, and open a pull request. Run the required checks and review the revert before squash-merging it. If the required checks themselves block recovery, the repository owner should inspect the failed workflow and ruleset configuration, then verify the fix on a pull request.
 
-## Local checks
+## Additional checks
 
-~~~sh
-make toolchain-check
-make check
-make build-linux
-~~~
+Run `make build-linux` to compile the CLI for Linux AMD64 and ARM64.
 
 Install the same analysis tools used by the workflows. Ensure the Go binary installation directory is on your `PATH`, or pass their paths to Make.
 
