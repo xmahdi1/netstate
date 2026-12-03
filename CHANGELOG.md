@@ -7,3 +7,4 @@
 - CI verifies the installed Go release against the version declared in go.mod.
 - Added architecture decision records and documented component, error, and compatibility boundaries.
 - Added a version command and shared application service while keeping the existing help and version flags.
+- Added experimental workspace and device document types and offline JSON fixtures.

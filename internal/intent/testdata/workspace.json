@@ -1,0 +1,6 @@
+{
+  "apiVersion": "netstate.io/v1alpha1",
+  "kind": "Workspace",
+  "metadata": {"name": "example-lab"},
+  "spec": {"sources": ["device.json"]}
+}

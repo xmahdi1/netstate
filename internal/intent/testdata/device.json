@@ -1,0 +1,6 @@
+{
+  "apiVersion": "netstate.io/v1alpha1",
+  "kind": "Device",
+  "metadata": {"name": "example-switch"},
+  "spec": {"driver": "example.mock"}
+}
