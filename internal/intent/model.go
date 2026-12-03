@@ -1,4 +1,4 @@
-// Package intent owns the versioned Workspace and Device document types.
+// Package intent owns the versioned workspace and inventory documents.
 package intent
 
 import (
@@ -12,11 +12,15 @@ type APIVersion string
 type Kind string
 type Name string
 type DriverRef string
+type CredentialRef string
+type NativeInterface string
 
 const (
 	V1Alpha1      APIVersion = "netstate.io/v1alpha1"
 	WorkspaceKind Kind       = "Workspace"
 	DeviceKind    Kind       = "Device"
+	SiteKind      Kind       = "Site"
+	LinkKind      Kind       = "Link"
 )
 
 type Metadata struct {
@@ -45,12 +49,43 @@ type Device struct {
 }
 
 type DeviceSpec struct {
-	Driver     DriverRef      `json:"driver"`
-	Management ManagementSpec `json:"management,omitzero"`
+	Driver     DriverRef                `json:"driver"`
+	Management ManagementSpec           `json:"management,omitzero"`
+	Site       *NamedReference          `json:"site,omitempty"`
+	Interfaces map[Name]NativeInterface `json:"interfaces,omitempty"`
 }
 
 type ManagementSpec struct {
-	Address netip.Addr `json:"address"`
+	Address       netip.Addr    `json:"address"`
+	CredentialRef CredentialRef `json:"credentialRef,omitempty"`
+}
+
+type NamedReference struct {
+	Scope Name `json:"scope,omitempty"`
+	Name  Name `json:"name"`
+}
+
+type Site struct {
+	Document
+	Spec *SiteSpec `json:"spec"`
+}
+
+type SiteSpec struct {
+	Parent *NamedReference `json:"parent,omitempty"`
+}
+
+type Link struct {
+	Document
+	Spec *LinkSpec `json:"spec"`
+}
+
+type LinkSpec struct {
+	Endpoints []LinkEndpoint `json:"endpoints"`
+}
+
+type LinkEndpoint struct {
+	Device    NamedReference `json:"device"`
+	Interface Name           `json:"interface"`
 }
 
 var (
@@ -114,7 +149,7 @@ func (document Document) validate(kind Kind) error {
 	}
 	if document.Metadata.Scope != "" {
 		if kind == WorkspaceKind {
-			return errors.New("metadata.scope is only supported on devices")
+			return errors.New("metadata.scope must be omitted on a workspace")
 		}
 		if !namePattern.MatchString(string(document.Metadata.Scope)) {
 			return errors.New("metadata.scope must contain lowercase letters or digits separated by optional hyphens")

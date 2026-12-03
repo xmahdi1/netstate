@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"net/netip"
-	"slices"
 )
 
 // ResourceRef identifies a resource relative to a workspace.
@@ -23,12 +22,37 @@ type CanonicalWorkspace struct {
 	APIVersion APIVersion        `json:"apiVersion"`
 	ID         ResourceID        `json:"id"`
 	Devices    []CanonicalDevice `json:"devices"`
+	Sites      []CanonicalSite   `json:"sites,omitempty"`
+	Links      []CanonicalLink   `json:"links,omitempty"`
 }
 
 type CanonicalDevice struct {
-	ID                ResourceID `json:"id"`
-	Driver            DriverRef  `json:"driver"`
-	ManagementAddress netip.Addr `json:"managementAddress,omitzero"`
+	ID                ResourceID         `json:"id"`
+	Driver            DriverRef          `json:"driver"`
+	ManagementAddress netip.Addr         `json:"managementAddress,omitzero"`
+	CredentialRef     CredentialRef      `json:"credentialRef,omitempty"`
+	Site              *ResourceID        `json:"site,omitempty"`
+	Interfaces        []InterfaceBinding `json:"interfaces,omitempty"`
+}
+
+type InterfaceBinding struct {
+	Name   Name            `json:"name"`
+	Native NativeInterface `json:"native"`
+}
+
+type CanonicalSite struct {
+	ID     ResourceID  `json:"id"`
+	Parent *ResourceID `json:"parent,omitempty"`
+}
+
+type CanonicalLink struct {
+	ID        ResourceID           `json:"id"`
+	Endpoints [2]CanonicalEndpoint `json:"endpoints"`
+}
+
+type CanonicalEndpoint struct {
+	Device    ResourceID       `json:"device"`
+	Interface InterfaceBinding `json:"interface"`
 }
 
 // ObservationState separates missing evidence from evidence that a resource is absent.
@@ -47,27 +71,46 @@ func LoadCanonicalWorkspace(filename string) (CanonicalWorkspace, error) {
 		return CanonicalWorkspace{}, err
 	}
 	workspaceName := loaded.Workspace.Metadata.Name
-	result := CanonicalWorkspace{
+	sites, siteParents, err := canonicalSites(workspaceName, loaded.Sites)
+	if err != nil {
+		return CanonicalWorkspace{}, fmt.Errorf("%s: %w", filename, err)
+	}
+	devices, knownDevices, err := canonicalDevices(workspaceName, loaded.Devices, siteParents)
+	if err != nil {
+		return CanonicalWorkspace{}, fmt.Errorf("%s: %w", filename, err)
+	}
+	links, err := canonicalLinks(workspaceName, loaded.Links, knownDevices)
+	if err != nil {
+		return CanonicalWorkspace{}, fmt.Errorf("%s: %w", filename, err)
+	}
+	return CanonicalWorkspace{
 		APIVersion: loaded.Workspace.APIVersion,
-		ID:         ResourceID{Workspace: workspaceName, ResourceRef: ResourceRef{Kind: WorkspaceKind, Name: workspaceName}},
-		Devices:    make([]CanonicalDevice, 0, len(loaded.Devices)),
+		ID:         documentID(workspaceName, loaded.Workspace.Document),
+		Devices:    devices,
+		Sites:      sites,
+		Links:      links,
+	}, nil
+}
+
+func documentID(workspace Name, document Document) ResourceID {
+	return ResourceID{
+		Workspace: workspace,
+		ResourceRef: ResourceRef{
+			Kind:  document.Kind,
+			Scope: document.Metadata.Scope,
+			Name:  document.Metadata.Name,
+		},
 	}
-	for _, device := range loaded.Devices {
-		ref := ResourceRef{Kind: DeviceKind, Scope: device.Metadata.Scope, Name: device.Metadata.Name}
-		result.Devices = append(result.Devices, CanonicalDevice{
-			ID:                ResourceID{Workspace: workspaceName, ResourceRef: ref},
-			Driver:            device.Spec.Driver,
-			ManagementAddress: device.Spec.Management.Address.Unmap(),
-		})
+}
+
+func (ref NamedReference) resourceID(workspace Name, kind Kind) (ResourceID, error) {
+	if !namePattern.MatchString(string(ref.Name)) || (ref.Scope != "" && !namePattern.MatchString(string(ref.Scope))) {
+		return ResourceID{}, fmt.Errorf("expected an explicit %s name and an optional scope", kind)
 	}
-	slices.SortFunc(result.Devices, func(a, b CanonicalDevice) int {
-		return cmp.Or(cmp.Compare(a.ID.Scope, b.ID.Scope), cmp.Compare(a.ID.Name, b.ID.Name))
-	})
-	for i := 1; i < len(result.Devices); i++ {
-		id := result.Devices[i].ID
-		if id == result.Devices[i-1].ID {
-			return CanonicalWorkspace{}, fmt.Errorf("%s: duplicate device %q in workspace %q, scope %q", filename, id.Name, id.Workspace, id.Scope)
-		}
-	}
-	return result, nil
+	return ResourceID{Workspace: workspace, ResourceRef: ResourceRef{Kind: kind, Name: ref.Name, Scope: ref.Scope}}, nil
+}
+
+// compareScopeAndName orders resources of the same kind in one workspace.
+func compareScopeAndName(a, b ResourceID) int {
+	return cmp.Or(cmp.Compare(a.Scope, b.Scope), cmp.Compare(a.Name, b.Name))
 }

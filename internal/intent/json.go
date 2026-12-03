@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 )
 
 const (
@@ -36,26 +37,43 @@ func checkJSON(data []byte) error {
 	return nil
 }
 
-func decodeVersioned(data []byte, target any) error {
-	var header struct {
-		APIVersion APIVersion `json:"apiVersion"`
-	}
+type documentHeader struct {
+	APIVersion APIVersion `json:"apiVersion"`
+	Kind       Kind       `json:"kind"`
+}
+
+func readDocumentHeader(data []byte) (documentHeader, error) {
+	var header documentHeader
 	if err := json.Unmarshal(data, &header); err != nil {
+		return documentHeader{}, err
+	}
+	if header.APIVersion != V1Alpha1 {
+		return documentHeader{}, fmt.Errorf("apiVersion must be %q", V1Alpha1)
+	}
+	return header, nil
+}
+
+func decodeVersioned(data []byte, target any) error {
+	if _, err := readDocumentHeader(data); err != nil {
 		return err
 	}
-	switch header.APIVersion {
-	case V1Alpha1:
-		if err := json.Unmarshal(data, target, json.RejectUnknownMembers(true)); err != nil {
-			var semantic *json.SemanticError
-			if errors.As(err, &semantic) && errors.Is(err, json.ErrUnknownName) {
-				return fmt.Errorf("%s: unknown field %q", semantic.JSONPointer, semantic.JSONPointer.LastToken())
-			}
-			return err
-		}
-		return nil
-	default:
-		return fmt.Errorf("apiVersion must be %q", V1Alpha1)
+	err := json.Unmarshal(data, target, json.RejectUnknownMembers(true))
+	var semantic *json.SemanticError
+	if errors.As(err, &semantic) && errors.Is(err, json.ErrUnknownName) {
+		return fmt.Errorf("%s: unknown field %q", semantic.JSONPointer, semantic.JSONPointer.LastToken())
 	}
+	return err
+}
+
+var credentialPattern = regexp.MustCompile(`^secret://[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*$`)
+
+func (ref *CredentialRef) UnmarshalJSON(data []byte) error {
+	var name string
+	if err := json.Unmarshal(data, &name); err != nil || !credentialPattern.MatchString(name) {
+		return errors.New("credentialRef must be a secret:// reference with slash-separated names")
+	}
+	*ref = CredentialRef(name)
+	return nil
 }
 
 func (management *ManagementSpec) UnmarshalJSON(data []byte) error {
