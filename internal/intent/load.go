@@ -18,9 +18,11 @@ const (
 type LoadedWorkspace struct {
 	Workspace Workspace
 	Devices   []Device
+	Sites     []Site
+	Links     []Link
 }
 
-// LoadWorkspace reads a manifest and its listed device documents in file order.
+// LoadWorkspace reads a manifest and its listed inventory documents in file order.
 // Each source path is relative to the manifest's directory.
 func LoadWorkspace(filename string) (LoadedWorkspace, error) {
 	directory := filepath.Dir(filename)
@@ -51,19 +53,55 @@ func LoadWorkspace(filename string) (LoadedWorkspace, error) {
 		if err != nil {
 			return LoadedWorkspace{}, fmt.Errorf("%s: spec.sources[%d]: %w", filename, i, err)
 		}
-		size, err := loadFile(root, local, maxWorkspaceBytes-usedBytes, true, func(data []byte) error {
-			device, err := decodeDevice(data)
-			if err == nil {
-				result.Devices = append(result.Devices, device)
-			}
-			return err
-		})
+		size, err := loadFile(root, local, maxWorkspaceBytes-usedBytes, true, result.addInventoryDocument)
 		if err != nil {
 			return LoadedWorkspace{}, fmt.Errorf("%s: %w", filepath.Join(directory, local), err)
 		}
 		usedBytes += size
 	}
 	return result, nil
+}
+
+func (workspace *LoadedWorkspace) addInventoryDocument(data []byte) error {
+	header, err := readDocumentHeader(data)
+	if err != nil {
+		return err
+	}
+	switch header.Kind {
+	case DeviceKind:
+		device, err := decodeDevice(data)
+		if err != nil {
+			return err
+		}
+		workspace.Devices = append(workspace.Devices, device)
+	case SiteKind:
+		var site Site
+		if err := decodeVersioned(data, &site); err != nil {
+			return err
+		}
+		if err := site.Document.validate(SiteKind); err != nil {
+			return err
+		}
+		if site.Spec == nil {
+			return errors.New("spec is required")
+		}
+		workspace.Sites = append(workspace.Sites, site)
+	case LinkKind:
+		var link Link
+		if err := decodeVersioned(data, &link); err != nil {
+			return err
+		}
+		if err := link.Document.validate(LinkKind); err != nil {
+			return err
+		}
+		if link.Spec == nil {
+			return errors.New("spec is required")
+		}
+		workspace.Links = append(workspace.Links, link)
+	default:
+		return errors.New("kind must be Device, Site, or Link in an inventory source")
+	}
+	return nil
 }
 
 func loadFile(root *os.Root, name string, remaining int, multiDocument bool, visit func([]byte) error) (int, error) {

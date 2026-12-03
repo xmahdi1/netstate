@@ -11,3 +11,4 @@
 - Added a driver registry and a synthetic offline renderer for tests.
 - Added strict YAML and JSON workspace loading with file, nesting, and path limits.
 - Added canonical device identities, deterministic ordering, and typed management addresses.
+- Added offline site and link validation, interface bindings, and management credential references.
