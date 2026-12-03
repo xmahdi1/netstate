@@ -10,3 +10,4 @@
 - Added experimental workspace and device document types and offline JSON fixtures.
 - Added a driver registry and a synthetic offline renderer for tests.
 - Added strict YAML and JSON workspace loading with file, nesting, and path limits.
+- Added canonical device identities, deterministic ordering, and typed management addresses.
