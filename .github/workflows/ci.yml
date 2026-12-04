@@ -34,6 +34,15 @@ jobs:
         run: make toolchain-check
       - name: Check formatting, vet, tests, race detector, and build
         run: make check
+      - name: Check that the compiler runs offline
+        run: |
+          if ! command -v strace > /dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends strace
+          fi
+          make test-offline
+      - name: Fuzz intent parsers
+        run: make fuzz-smoke
       - name: Validate workflow syntax
         run: |
           GOBIN="$RUNNER_TEMP/netstate-tools" go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12

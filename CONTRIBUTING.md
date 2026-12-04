@@ -42,6 +42,8 @@ To undo a merged change, branch from current `main`, revert the squash commit, a
 
 Run `make build-linux` to compile the CLI for Linux AMD64 and ARM64.
 
+On Linux with `strace` installed, `make test-offline` fails if the CLI, intent, compiler, or driver tests issue a network system call. Run `make fuzz-smoke` for short JSON and YAML parser fuzz runs. Keep sanitized reproductions of parser failures as regression seeds under `internal/intent/testdata/fuzz/` or in a focused test.
+
 Install the same analysis tools used by the workflows. Ensure the Go binary installation directory is on your `PATH`, or pass their paths to Make.
 
 ~~~sh

@@ -4,7 +4,7 @@ ACTIONLINT ?= actionlint
 GOVULNCHECK ?= govulncheck
 BUILD_DIR ?= bin
 
-.PHONY: check toolchain-check fmt-check vet test race build build-linux workflow-check vulncheck release-preview
+.PHONY: check toolchain-check fmt-check vet test test-offline fuzz-smoke race build build-linux workflow-check vulncheck release-preview
 
 check: fmt-check vet test race build
 
@@ -29,6 +29,13 @@ vet:
 
 test:
 	$(GO) test ./...
+
+test-offline:
+	CGO_ENABLED=0 $(GO) test -count=1 -exec 'sh "$(CURDIR)/scripts/check-offline.sh"' ./cmd/netstate ./internal/intent ./internal/compiler ./internal/driver
+
+fuzz-smoke:
+	$(GO) test ./internal/intent -run '^$$' -fuzz '^FuzzJSONDevice$$' -fuzztime=3s -parallel=2
+	$(GO) test ./internal/intent -run '^$$' -fuzz '^FuzzYAMLDevice$$' -fuzztime=3s -parallel=2
 
 race:
 	$(GO) test -race ./...
