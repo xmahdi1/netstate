@@ -90,3 +90,11 @@ spec:
 ```
 
 The driver schema declares each field's string, boolean, or integer type and whether it is required. Missing schemas, undeclared fields, invalid types, and `null` values are errors. Extension settings stay in their own canonical records, so matching field names cannot change core intent. The example schema is for fixtures.
+
+## Offline compile reports
+
+The compiler validates the workspace, resolves targets, checks driver capabilities, and generates local previews. It selects all inventory devices by default. Callers can select individual devices by scope and name and specify an exact platform and release when the driver has more than one offline profile.
+
+Successful `netstate.io/compile/v1alpha1` reports contain canonical desired intent and previews in device order, with the source file and line for each preview. All previews are provisional and non-applicable. The mock renders device names. Configuration that requires an unavailable renderer produces an error.
+
+Failure reports contain machine-readable diagnostic codes and paths. A target path takes the form `/resources/Device/<scope>/<name>`, with an empty scope component for the default scope. File diagnostics include a source file and a field path where available. Compile reports are available through the internal application service.

@@ -1,0 +1,176 @@
+package compiler_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/xmahdi1/netstate/internal/app"
+	"github.com/xmahdi1/netstate/internal/compiler"
+	"github.com/xmahdi1/netstate/internal/driver"
+	"github.com/xmahdi1/netstate/internal/intent"
+)
+
+func TestCompileProducesStableOfflinePreview(t *testing.T) {
+	directory := t.TempDir()
+	files := []string{"switch-a.yaml", "switch-b.yaml", "switch-c.yaml"}
+	for _, file := range files {
+		name := strings.TrimSuffix(file, ".yaml")
+		write(t, directory, file, deviceDocument(name, "example.mock"))
+	}
+	service := app.New("test")
+	manifest := writeManifest(t, directory, files)
+	first, err := service.Compile(context.Background(), manifest, compiler.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Output == nil || !first.Output.Provisional || first.Output.Applicable || len(first.Diagnostics) != 0 {
+		t.Fatalf("unexpected compile report: %+v", first)
+	}
+	if len(first.Output.Previews) != len(files) {
+		t.Fatalf("got %d previews, want %d", len(first.Output.Previews), len(files))
+	}
+	for i, preview := range first.Output.Previews {
+		name := strings.TrimSuffix(files[i], ".yaml")
+		if preview.Device.Name != intent.Name(name) || preview.Text != fmt.Sprintf("mock device %q", name) ||
+			preview.Profile.Transport != driver.TransportOffline || preview.Source != (intent.SourceLocation{File: files[i], Line: 2}) {
+			t.Fatalf("unexpected preview: %+v", preview)
+		}
+	}
+	want, err := json.Marshal(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	random := rand.New(rand.NewSource(42))
+	shuffled := slices.Clone(files)
+	for range 12 {
+		random.Shuffle(len(shuffled), func(i, j int) { shuffled[i], shuffled[j] = shuffled[j], shuffled[i] })
+		writeManifest(t, directory, shuffled)
+		report, err := service.Compile(context.Background(), manifest, compiler.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := json.Marshal(report)
+		if err != nil || string(want) != string(encoded) {
+			t.Fatalf("source order changed the report: %v\n%s\n%s", err, want, encoded)
+		}
+	}
+}
+
+func TestCompileSelectsExplicitTargets(t *testing.T) {
+	directory := t.TempDir()
+	write(t, directory, "supported.yaml", deviceDocument("supported", "example.mock"))
+	write(t, directory, "other.yaml", deviceDocument("other", "example.other"))
+	manifest := writeManifest(t, directory, []string{"other.yaml", "supported.yaml"})
+	service := app.New("test")
+	options := compiler.Options{Targets: []compiler.Target{{Device: intent.NamedReference{Name: "supported"}}}}
+	report, err := service.Compile(context.Background(), manifest, options)
+	if err != nil || report.Output == nil || len(report.Output.Previews) != 1 || report.Output.Previews[0].Device.Name != "supported" {
+		t.Fatalf("got %+v and %v, want only the explicitly selected preview", report, err)
+	}
+	all, err := service.Compile(context.Background(), manifest, compiler.Options{})
+	checkDiagnostic(t, all, err, compiler.CodeUnknownDriver, "/resources/Device//other/driver")
+	options.Targets = append(options.Targets, options.Targets[0])
+	duplicate, err := service.Compile(context.Background(), manifest, options)
+	checkDiagnostic(t, duplicate, err, compiler.CodeDuplicateTarget, "/resources/Device//supported")
+}
+
+func TestCompileReportsStablePathsAndCodes(t *testing.T) {
+	directory := t.TempDir()
+	device := deviceDocument("edge", "example.mock")
+	write(t, directory, "edge.yaml", strings.Replace(device, "spec: {driver: example.mock}", "spec: {driver: example.mock, password: fixture}", 1))
+	manifest := writeManifest(t, directory, []string{"edge.yaml"})
+	service := app.New("test")
+	badInput, err := service.Compile(context.Background(), manifest, compiler.Options{})
+	checkDiagnostic(t, badInput, err, compiler.CodeInvalidInput, "/spec/password")
+	if badInput.Diagnostics[0].File != "edge.yaml" {
+		t.Fatalf("unexpected diagnostic source: %+v", badInput.Diagnostics[0])
+	}
+
+	write(t, directory, "edge.yaml", device)
+	options := compiler.Options{Targets: []compiler.Target{{Device: intent.NamedReference{Name: "missing"}}}}
+	missing, err := service.Compile(context.Background(), manifest, options)
+	checkDiagnostic(t, missing, err, compiler.CodeUnknownTarget, "/resources/Device//missing")
+	options.Targets[0] = compiler.Target{Device: intent.NamedReference{Name: "edge"}, Profile: &compiler.Profile{
+		Platform: driver.MockPlatform, OSRelease: "fixture-v2", Transport: driver.TransportOffline,
+	}}
+	unsupported, err := service.Compile(context.Background(), manifest, options)
+	checkDiagnostic(t, unsupported, err, compiler.CodeUnsupportedCapability, "/resources/Device//edge")
+
+	write(t, directory, "duplicate.yaml", device)
+	writeManifest(t, directory, []string{"edge.yaml", "duplicate.yaml"})
+	badIntent, err := service.Compile(context.Background(), manifest, compiler.Options{})
+	checkDiagnostic(t, badIntent, err, compiler.CodeInvalidIntent, "/devices")
+}
+
+func TestCompileRejectsUnrenderableIntent(t *testing.T) {
+	directory := t.TempDir()
+	write(t, directory, "edge.yaml", strings.Replace(deviceDocument("edge", "example.mock"), "spec: {driver: example.mock}", `spec:
+  driver: example.mock
+  interfaces: {uplink: Ethernet1}
+---
+apiVersion: netstate.io/v1alpha1
+kind: InterfaceProfile
+metadata: {name: uplinks}
+spec:
+  adminState: up
+  targets: [{device: {name: edge}, interface: uplink}]`, 1))
+	manifest := writeManifest(t, directory, []string{"edge.yaml"})
+	report, err := app.New("test").Compile(context.Background(), manifest, compiler.Options{})
+	checkDiagnostic(t, report, err, compiler.CodeUnsupportedCapability, "/resources/Device//edge/interfaces/uplink")
+}
+
+func TestCompileChecksCancellationBeforeLoading(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	report, err := app.New("test").Compile(ctx, filepath.Join(t.TempDir(), "missing.yaml"), compiler.Options{})
+	checkDiagnostic(t, report, err, compiler.CodeCanceled, "/")
+}
+
+func checkDiagnostic(t *testing.T, report compiler.Report, err error, code compiler.Code, path string) {
+	t.Helper()
+	if err != nil || report.Output != nil || report.APIVersion != compiler.ReportVersion || len(report.Diagnostics) != 1 {
+		t.Fatalf("unexpected failure report: %+v, %v", report, err)
+	}
+	got := report.Diagnostics[0]
+	if got.Code != code || got.Path != path {
+		t.Fatalf("got %+v, want %s at %s", got, code, path)
+	}
+	encoded, err := json.Marshal(report)
+	if err != nil || strings.Contains(string(encoded), `"output"`) {
+		t.Fatalf("failure report included output: %s (%v)", encoded, err)
+	}
+	var decoded compiler.Report
+	if err := json.Unmarshal(encoded, &decoded); err != nil || !reflect.DeepEqual(decoded.Diagnostics, report.Diagnostics) {
+		t.Fatalf("diagnostics did not round trip: %+v (%v)", decoded.Diagnostics, err)
+	}
+}
+
+func deviceDocument(name, driverID string) string {
+	return fmt.Sprintf("# Synthetic inventory\napiVersion: netstate.io/v1alpha1\nkind: Device\nmetadata: {name: %s}\nspec: {driver: %s}\n", name, driverID)
+}
+
+func writeManifest(t *testing.T, directory string, sources []string) string {
+	t.Helper()
+	encoded, err := json.Marshal(sources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return write(t, directory, "workspace.json", fmt.Sprintf(`{"apiVersion":"netstate.io/v1alpha1","kind":"Workspace","metadata":{"name":"demo"},"spec":{"sources":%s}}`, encoded))
+}
+
+func write(t *testing.T, directory, name, data string) string {
+	t.Helper()
+	path := filepath.Join(directory, name)
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}

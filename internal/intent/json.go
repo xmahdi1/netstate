@@ -60,7 +60,7 @@ func decodeVersioned(data []byte, target any) error {
 	err := json.Unmarshal(data, target, json.RejectUnknownMembers(true))
 	var semantic *json.SemanticError
 	if errors.As(err, &semantic) && errors.Is(err, json.ErrUnknownName) {
-		return fmt.Errorf("%s: unknown field %q", semantic.JSONPointer, semantic.JSONPointer.LastToken())
+		return &InputError{Path: string(semantic.JSONPointer), Err: fmt.Errorf("%s: unknown field %q", semantic.JSONPointer, semantic.JSONPointer.LastToken())}
 	}
 	return err
 }

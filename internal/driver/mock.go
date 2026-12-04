@@ -9,7 +9,7 @@ import (
 
 const (
 	MockID         intent.DriverRef = "example.mock"
-	MockDeviceName Feature          = "mock.device-name"
+	MockDeviceName Feature          = FeatureDeviceName
 	MockPlatform   Platform         = "mock"
 	MockOSRelease  OSRelease        = "fixture-v1"
 )

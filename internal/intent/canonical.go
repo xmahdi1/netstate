@@ -76,46 +76,55 @@ func LoadCanonicalWorkspace(filename string, schemas ...ExtensionSchema) (Canoni
 	if err != nil {
 		return CanonicalWorkspace{}, err
 	}
+	return loaded.Canonicalize(schemas...)
+}
+
+// Canonicalize validates and normalizes a previously loaded workspace.
+func (loaded LoadedWorkspace) Canonicalize(schemas ...ExtensionSchema) (CanonicalWorkspace, error) {
+	filename := loaded.filename
+	if loaded.Workspace.Spec == nil {
+		return CanonicalWorkspace{}, &InputError{File: filename, Path: "/spec", Err: fmt.Errorf("workspace spec is required")}
+	}
 	workspaceName := loaded.Workspace.Metadata.Name
 	sites, siteParents, err := canonicalSites(workspaceName, loaded.Sites)
 	if err != nil {
-		return CanonicalWorkspace{}, fmt.Errorf("%s: %w", filename, err)
+		return CanonicalWorkspace{}, &InputError{File: filename, Path: "/sites", Err: err}
 	}
 	devices, knownDevices, err := canonicalDevices(workspaceName, loaded.Devices, siteParents)
 	if err != nil {
-		return CanonicalWorkspace{}, fmt.Errorf("%s: %w", filename, err)
+		return CanonicalWorkspace{}, &InputError{File: filename, Path: "/devices", Err: err}
 	}
 	links, err := canonicalLinks(workspaceName, loaded.Links, knownDevices)
 	if err != nil {
-		return CanonicalWorkspace{}, fmt.Errorf("%s: %w", filename, err)
+		return CanonicalWorkspace{}, &InputError{File: filename, Path: "/links", Err: err}
 	}
 	segments, knownSegments, err := canonicalSegments(workspaceName, loaded.segments, knownDevices)
 	if err != nil {
-		return CanonicalWorkspace{}, fmt.Errorf("%s: %w", filename, err)
+		return CanonicalWorkspace{}, &InputError{File: filename, Path: "/segments", Err: err}
 	}
 	instances, knownInstances, err := canonicalRoutingInstances(workspaceName, loaded.instances, knownDevices)
 	if err != nil {
-		return CanonicalWorkspace{}, fmt.Errorf("%s: %w", filename, err)
+		return CanonicalWorkspace{}, &InputError{File: filename, Path: "/routingInstances", Err: err}
 	}
 	network := networkResources{segments: knownSegments, instances: knownInstances}
 	interfaces, err := composeInterfaces(filename, workspaceName, loaded.Workspace.Spec.Defaults.Interfaces, loaded.profiles, knownDevices, network)
 	if err != nil {
-		return CanonicalWorkspace{}, err
+		return CanonicalWorkspace{}, &InputError{Path: "/interfaces", Err: err}
 	}
 	if err := validateDeviceVLANs(interfaces, knownSegments); err != nil {
-		return CanonicalWorkspace{}, fmt.Errorf("%s: %w", filename, err)
+		return CanonicalWorkspace{}, &InputError{File: filename, Path: "/interfaces", Err: err}
 	}
 	routes, err := canonicalStaticRoutes(workspaceName, loaded.routes, knownDevices, interfaces, network)
 	if err != nil {
-		return CanonicalWorkspace{}, fmt.Errorf("%s: %w", filename, err)
+		return CanonicalWorkspace{}, &InputError{File: filename, Path: "/staticRoutes", Err: err}
 	}
 	management, err := canonicalManagement(workspaceName, loaded.Workspace.Spec.Management, knownDevices, knownSegments, routes)
 	if err != nil {
-		return CanonicalWorkspace{}, fmt.Errorf("%s: spec.management: %w", filename, err)
+		return CanonicalWorkspace{}, &InputError{File: filename, Path: "/spec/management", Err: fmt.Errorf("spec.management: %w", err)}
 	}
 	extensions, err := canonicalExtensions(workspaceName, loaded.extensions, knownDevices, schemas)
 	if err != nil {
-		return CanonicalWorkspace{}, fmt.Errorf("%s: %w", filename, err)
+		return CanonicalWorkspace{}, &InputError{File: filename, Path: "/extensions", Err: err}
 	}
 	return CanonicalWorkspace{
 		APIVersion:       loaded.Workspace.APIVersion,
