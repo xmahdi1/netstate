@@ -66,13 +66,26 @@ func decodeVersioned(data []byte, target any) error {
 }
 
 var credentialPattern = regexp.MustCompile(`^secret://[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*$`)
+var errCredentialRef = errors.New("credentialRef must be a secret:// reference with slash-separated names")
+
+// Validate checks the reference syntax without resolving it.
+func (ref CredentialRef) Validate() error {
+	if !credentialPattern.MatchString(string(ref)) {
+		return errCredentialRef
+	}
+	return nil
+}
 
 func (ref *CredentialRef) UnmarshalJSON(data []byte) error {
 	var name string
-	if err := json.Unmarshal(data, &name); err != nil || !credentialPattern.MatchString(name) {
-		return errors.New("credentialRef must be a secret:// reference with slash-separated names")
+	if err := json.Unmarshal(data, &name); err != nil {
+		return errCredentialRef
 	}
-	*ref = CredentialRef(name)
+	parsed := CredentialRef(name)
+	if err := parsed.Validate(); err != nil {
+		return err
+	}
+	*ref = parsed
 	return nil
 }
 
