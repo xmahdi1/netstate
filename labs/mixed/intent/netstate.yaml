@@ -1,0 +1,5 @@
+apiVersion: netstate.io/v1alpha1
+kind: Workspace
+metadata: {name: mixed-ipv4}
+spec:
+  sources: [network.yaml]

@@ -102,6 +102,31 @@ func TestCompileSRLinuxLab(t *testing.T) {
 	}
 }
 
+func TestCompileMixedIPv4Lab(t *testing.T) {
+	manifest := filepath.Join("..", "..", "labs", "mixed", "intent", "netstate.yaml")
+	var stdout, stderr bytes.Buffer
+	if status := run(t.Context(), app.New(version), []string{"compile", "--format", "json", "-f", manifest}, &stdout, &stderr); status != exitSuccess {
+		t.Fatalf("compile returned %d\n%s\n%s", status, &stderr, &stdout)
+	}
+	var report compiler.Report
+	if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.Output == nil || !report.Output.Provisional || report.Output.Applicable ||
+		len(report.Output.Previews) != 2 || len(report.Diagnostics) != 0 {
+		t.Fatalf("unexpected report: %s", &stdout)
+	}
+	linux, srl := report.Output.Previews[0], report.Output.Previews[1]
+	if linux.Device.Name != "linux-edge" || linux.Driver != linuxfrr.ID ||
+		!strings.Contains(linux.Text, "ip route 192.0.2.0/24 203.0.113.1 transit\n") {
+		t.Fatalf("unexpected Linux/FRR preview: %+v", linux)
+	}
+	if srl.Device.Name != "srl-edge" || srl.Driver != srlinux.ID ||
+		!strings.Contains(srl.Text, "static-routes route 198.51.100.0/24 next-hop-group netstate-v4-198-51-100-0-24\n") {
+		t.Fatalf("unexpected SR Linux preview: %+v", srl)
+	}
+}
+
 func TestWorkspaceErrors(t *testing.T) {
 	t.Chdir(t.TempDir())
 	writeTestFile(t, "bad.yaml", "apiVersion: netstate.io/v1alpha1\nkind: Workspace\nmetadata: {name: sample}\nspec: {sources: ['../outside.yaml']}\n")
