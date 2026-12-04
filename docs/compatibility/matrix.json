@@ -1,0 +1,96 @@
+{
+  "apiVersion": "netstate.io/compatibility/v1alpha1",
+  "entries": [
+    {
+      "driver": "linux.frr",
+      "platform": "linux-frr",
+      "osRelease": "10.5.1-1ubuntu4.1",
+      "feature": "interface",
+      "transport": "offline",
+      "operation": "render",
+      "mode": "scoped",
+      "certification": "render",
+      "result": "pass",
+      "recovery": "not-tested",
+      "coverage": ["admin-state-up", "mtu", "ipv4-addresses-default-context"],
+      "evidence": ["linux-frr-contract", "linux-frr-render", "mixed-ipv4"]
+    },
+    {
+      "driver": "linux.frr",
+      "platform": "linux-frr",
+      "osRelease": "10.5.1-1ubuntu4.1",
+      "feature": "static-route",
+      "transport": "offline",
+      "operation": "render",
+      "mode": "scoped",
+      "certification": "render",
+      "result": "pass",
+      "recovery": "not-tested",
+      "coverage": ["ipv4-default-context", "direct-ipv4-gateway", "explicit-native-egress"],
+      "evidence": ["linux-frr-contract", "linux-frr-render", "mixed-ipv4"]
+    },
+    {
+      "driver": "nokia.srlinux",
+      "platform": "srlinux-ixr-d3",
+      "osRelease": "25.10.5-111",
+      "feature": "interface",
+      "transport": "offline",
+      "operation": "render",
+      "mode": "scoped",
+      "certification": "render",
+      "result": "pass",
+      "recovery": "not-tested",
+      "coverage": ["admin-state-up", "untagged-ethernet-subinterface-0", "ipv4-addresses-default-context"],
+      "evidence": ["srlinux-contract", "srlinux-render", "mixed-ipv4"]
+    },
+    {
+      "driver": "nokia.srlinux",
+      "platform": "srlinux-ixr-d3",
+      "osRelease": "25.10.5-111",
+      "feature": "static-route",
+      "transport": "offline",
+      "operation": "render",
+      "mode": "scoped",
+      "certification": "render",
+      "result": "pass",
+      "recovery": "not-tested",
+      "coverage": ["ipv4-default-context", "direct-ipv4-gateway", "unambiguous-connected-egress"],
+      "evidence": ["srlinux-contract", "srlinux-render", "mixed-ipv4"]
+    }
+  ],
+  "evidence": {
+    "linux-frr-contract": {
+      "kind": "contract",
+      "path": "internal/drivers/linuxfrr/render_test.go",
+      "test": "TestLinuxFRRRenderContract",
+      "checkedOn": "2026-12-04",
+      "result": "pass"
+    },
+    "linux-frr-render": {
+      "kind": "lab",
+      "path": "docs/compatibility/linux-frr-render.md",
+      "checkedOn": "2026-12-04",
+      "result": "pass"
+    },
+    "mixed-ipv4": {
+      "kind": "lab",
+      "path": "labs/mixed/README.md#reference-results",
+      "checkedOn": "2026-12-04",
+      "result": "pass"
+    },
+    "srlinux-contract": {
+      "kind": "contract",
+      "path": "internal/drivers/srlinux/render_test.go",
+      "test": "TestSRLinuxRenderContract",
+      "checkedOn": "2026-12-04",
+      "result": "pass"
+    },
+    "srlinux-render": {
+      "kind": "lab",
+      "path": "docs/compatibility/srlinux-render.md",
+      "checkedOn": "2026-12-04",
+      "result": "pass",
+      "image": "ghcr.io/nokia/srlinux@sha256:f3b5223966f53a4d0f719736d6e2623eba8b861bed2ad1d0fdc78cab75c54a1d"
+    }
+  }
+}

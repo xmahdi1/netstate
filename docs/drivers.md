@@ -4,6 +4,8 @@ Built-in drivers register explicitly under the names used in device documents. E
 
 Capability checks require exactly one declaration matching the platform, OS release, feature, transport, operation, and management mode. Each declaration needs an evidence reference. Fixture evidence permits offline rendering. Live operations require lab evidence and a live transport.
 
+The reference platforms' tested feature subsets and evidence are listed in the [compatibility matrix](compatibility/README.md).
+
 `Renderer` receives the canonical configuration for one device and returns a deterministic offline preview. It checks the exact target profile and refuses unsupported intent. A preview is for review and carries no authority to make changes.
 
 `Observer`, `Planner`, `Executor`, `Verifier`, and `Recoverer` are optional contracts. Observations distinguish unknown values from confirmed absence. Planners translate semantic changes into structured operations without connecting to devices. Execution and recovery require separate capabilities and approved operations. If a write may have happened, the result must report uncertainty so the engine can reconcile before trying again.
