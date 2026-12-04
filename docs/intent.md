@@ -14,7 +14,7 @@ The loader only reads local files. `netstate validate -f netstate.yaml` checks t
 
 - `netstate init [path]` writes `netstate.yaml` and `device.yaml` for a fictional switch. It uses the current directory when no path is supplied.
 - `netstate validate` and `netstate compile` read `netstate.yaml` by default. Use `-f` to select another manifest.
-- `netstate generate` is an alias for `netstate compile`. Use `--out DIRECTORY` to save a successful report as `compile.json`. The report includes synthetic previews and source locations.
+- `netstate generate` is an alias for `netstate compile`. Use `--out DIRECTORY` to save a successful report as `compile.json`. The report includes offline previews and source locations.
 - Put flags before positional arguments. Use `--format json` for initialization results, validation diagnostics, or compile reports on standard output. The default `--format human` prints readable diagnostics to standard error. Argument and file-write errors go to standard error in either mode.
 - Initialization and report export require a filesystem that supports hard links. Both commands refuse existing output files and symlinks, and create new files with owner-only permissions.
 

@@ -1,0 +1,44 @@
+apiVersion: netstate.io/v1alpha1
+kind: Device
+metadata: {name: router-a}
+spec:
+  driver: linux.frr
+  interfaces: {transit: transit}
+---
+apiVersion: netstate.io/v1alpha1
+kind: Device
+metadata: {name: router-b}
+spec:
+  driver: linux.frr
+  interfaces: {transit: transit}
+---
+apiVersion: netstate.io/v1alpha1
+kind: InterfaceProfile
+metadata: {name: transit}
+spec:
+  adminState: up
+  mtu: 1400
+  targets:
+    - device: {name: router-a}
+      interface: transit
+      ipv4: {addresses: [203.0.113.1/30]}
+    - device: {name: router-b}
+      interface: transit
+      ipv4: {addresses: [203.0.113.2/30]}
+---
+apiVersion: netstate.io/v1alpha1
+kind: StaticRoute
+metadata: {name: client-b}
+spec:
+  device: {name: router-a}
+  destination: 198.51.100.0/24
+  nextHop: 203.0.113.2
+---
+apiVersion: netstate.io/v1alpha1
+kind: StaticRoute
+metadata: {name: client-a}
+spec:
+  device: {name: router-b}
+  destination: 192.0.2.0/24
+  nextHop: 203.0.113.1
+  interface: transit

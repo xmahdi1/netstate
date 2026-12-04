@@ -10,6 +10,8 @@ Capability checks require exactly one declaration matching the platform, OS rele
 
 `example.mock` renders a synthetic device-name preview for platform `mock`, release `fixture-v1`, transport `offline`, and scoped mode. It reports unknown device state. NetState currently has no live device drivers.
 
+`linux.frr` renders Linux interface settings and FRRouting IPv4 static routes for its qualified offline profile. [Linux/FRRouting coverage](compatibility/linux-frr-render.md)
+
 Drivers may register a typed extension schema under their own versioned namespace. The loader keeps extension settings separate from canonical workspace, management, and interface fields. See [Intent documents](intent.md) for the document format.
 
 Use `conformance.CheckRender` with expected native output and an unsupported request to exercise a driver through the registry. Run it for each supported feature and profile, including invalid or unsupported combinations of fields. Live operations also require protocol and isolated device tests. The Go contracts are internal while the first platform drivers exercise them.

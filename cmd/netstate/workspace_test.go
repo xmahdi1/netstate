@@ -6,9 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/xmahdi1/netstate/internal/app"
+	"github.com/xmahdi1/netstate/internal/compiler"
+	"github.com/xmahdi1/netstate/internal/drivers/linuxfrr"
 )
 
 func TestWorkspaceCommands(t *testing.T) {
@@ -48,6 +51,32 @@ func TestWorkspaceCommands(t *testing.T) {
 		"netstate: create artifacts/compile.json: file already exists\n")
 	if report != readTestFile(t, "artifacts/compile.json") {
 		t.Fatal("second compile changed the existing report")
+	}
+}
+
+func TestCompileLinuxFRRLab(t *testing.T) {
+	manifest := filepath.Join("..", "..", "labs", "open", "intent", "netstate.yaml")
+	var stdout, stderr bytes.Buffer
+	if status := run(t.Context(), app.New(version), []string{"compile", "--format", "json", "-f", manifest}, &stdout, &stderr); status != exitSuccess {
+		t.Fatalf("compile returned %d\n%s\n%s", status, &stderr, &stdout)
+	}
+	var report compiler.Report
+	if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.Output == nil || !report.Output.Provisional || report.Output.Applicable ||
+		len(report.Output.Previews) != 2 || len(report.Diagnostics) != 0 {
+		t.Fatalf("unexpected report: %s", &stdout)
+	}
+	for i, route := range []string{
+		"ip route 198.51.100.0/24 203.0.113.2 transit\n",
+		"ip route 192.0.2.0/24 203.0.113.1 transit\n",
+	} {
+		preview := report.Output.Previews[i]
+		if preview.Driver != linuxfrr.ID || preview.Profile.OSRelease != linuxfrr.Release ||
+			!strings.Contains(preview.Text, route) {
+			t.Fatalf("unexpected preview: %+v", preview)
+		}
 	}
 }
 
