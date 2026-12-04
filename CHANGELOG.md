@@ -19,3 +19,4 @@
 - Added offline compilation with deterministic previews, source locations, and structured diagnostics.
 - Added offline workspace initialization, validation, preview generation, and JSON Schema commands.
 - Added an isolated Linux and FRRouting lab with independent routing, VLAN isolation, management and recovery probes.
+- Added internal SSH and TLS verification with enrolled targets, bounded sessions, and a redacting credential resolver interface.
