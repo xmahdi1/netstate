@@ -11,7 +11,7 @@ import (
 	"go.yaml.in/yaml/v4/plugin/loaderlimits"
 )
 
-func readYAML(data []byte, multiDocument bool, visit func([]byte) error) error {
+func readYAML(data []byte, multiDocument bool, visit func([]byte, int) error) error {
 	loader, err := yaml.NewLoader(bytes.NewReader(data), yaml.WithPlugin(
 		loaderlimits.New(loaderlimits.DepthValue(maxDepth), loaderlimits.AliasValue(0)),
 	))
@@ -44,7 +44,7 @@ func readYAML(data []byte, multiDocument bool, visit func([]byte) error) error {
 		if err != nil {
 			return fmt.Errorf("document %d: %w", number, err)
 		}
-		if err := visit(encoded); err != nil {
+		if err := visit(encoded, document.Content[0].Line); err != nil {
 			return fmt.Errorf("document %d: %w", number, err)
 		}
 	}
