@@ -9,7 +9,7 @@ import (
 )
 
 func TestRun(t *testing.T) {
-	const expectedHelp = "Usage: netstate [--help | --version]\n"
+	const expectedHelp = "Usage: netstate <init|validate|compile|generate|schema|version> [options]\n"
 	tests := []struct {
 		name       string
 		args       []string
@@ -24,11 +24,11 @@ func TestRun(t *testing.T) {
 		{name: "version command", args: []string{"version"}, wantStdout: "netstate 0.0.0-dev\n"},
 		{
 			name: "unsupported command", args: []string{"deploy"}, wantStatus: 2,
-			wantStderr: "netstate: expected --help or --version\n" + expectedHelp,
+			wantStderr: "netstate: unknown command or unexpected arguments\n" + expectedHelp,
 		},
 		{
 			name: "unexpected argument", args: []string{"--version", "extra"}, wantStatus: 2,
-			wantStderr: "netstate: expected --help or --version\n" + expectedHelp,
+			wantStderr: "netstate: unknown command or unexpected arguments\n" + expectedHelp,
 		},
 		{
 			name: "unimplemented apply", args: []string{"apply", "plan.json"}, wantStatus: 2,

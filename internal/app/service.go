@@ -32,3 +32,20 @@ func (s Service) Compile(ctx context.Context, manifest string, options compiler.
 	}
 	return compiler.Compile(ctx, registry, manifest, options), nil
 }
+
+const ValidationVersion = "netstate.io/validate/v1alpha1"
+
+type ValidationReport struct {
+	APIVersion  string                `json:"apiVersion"`
+	Valid       bool                  `json:"valid"`
+	Diagnostics []compiler.Diagnostic `json:"diagnostics"`
+}
+
+func (s Service) Validate(ctx context.Context, manifest string) (ValidationReport, error) {
+	registry, err := driver.NewRegistry(driver.Mock{})
+	if err != nil {
+		return ValidationReport{}, err
+	}
+	diagnostics := compiler.Validate(ctx, registry, manifest)
+	return ValidationReport{APIVersion: ValidationVersion, Valid: len(diagnostics) == 0, Diagnostics: diagnostics}, nil
+}

@@ -8,7 +8,15 @@ The internal loader accepts a single `Workspace` manifest in `.yaml`, `.yml`, or
 
 Source paths are relative to the manifest directory and use forward slashes. The loader rejects URLs, parent-directory traversal, and symlinks that escape that directory. Files are limited to 1 MiB each, with up to 128 source files and 16 MiB per workspace. Documents may nest up to 32 levels. Field names are case-sensitive. Duplicate fields, unknown fields, unsupported versions, YAML aliases and anchors, and custom YAML tags are errors.
 
-The loader only reads local files. It leaves driver references unresolved. CLI workspace commands are planned.
+The loader only reads local files. `netstate validate -f netstate.yaml` checks the whole workspace, including references and extension settings. It can validate a workspace whose device driver has no renderer. `netstate schema` prints a [JSON Schema](../internal/app/workspace.schema.json) for the structure of one document. Use `validate` to check constraints that depend on the complete workspace.
+
+## CLI workspace commands
+
+- `netstate init [path]` writes `netstate.yaml` and `device.yaml` for a fictional switch. It uses the current directory when no path is supplied.
+- `netstate validate` and `netstate compile` read `netstate.yaml` by default. Use `-f` to select another manifest.
+- `netstate generate` is an alias for `netstate compile`. Use `--out DIRECTORY` to save a successful report as `compile.json`. The report includes synthetic previews and source locations.
+- Put flags before positional arguments. Use `--format json` for initialization results, validation diagnostics, or compile reports on standard output. The default `--format human` prints readable diagnostics to standard error. Argument and file-write errors go to standard error in either mode.
+- Initialization and report export require a filesystem that supports hard links. Both commands refuse existing output files and symlinks, and create new files with owner-only permissions.
 
 ## Canonical workspace
 

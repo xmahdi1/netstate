@@ -17,3 +17,4 @@
 - Added scoped management defaults and explicit ownership, adoption, and authority boundaries.
 - Added exact capability checks and versioned, typed driver extension settings.
 - Added offline compilation with deterministic previews, source locations, and structured diagnostics.
+- Added offline workspace initialization, validation, preview generation, and JSON Schema commands.

@@ -13,11 +13,12 @@ import (
 
 const (
 	version = "0.0.0-dev"
-	usage   = "Usage: netstate [--help | --version]\n"
+	usage   = "Usage: netstate <init|validate|compile|generate|schema|version> [options]\n"
 
-	exitSuccess = 0
-	exitFailure = 1
-	exitUsage   = 2
+	exitSuccess  = 0
+	exitFailure  = 1
+	exitUsage    = 2
+	exitConflict = 3
 )
 
 func main() {
@@ -48,11 +49,13 @@ func run(ctx context.Context, service app.Service, args []string, stdout, stderr
 		}
 	}
 	switch args[0] {
-	case "init", "validate", "compile", "plan", "apply", "serve":
+	case "init", "validate", "compile", "generate", "schema":
+		return workspaceCommand(ctx, service, args[0], args[1:], stdout, stderr)
+	case "plan", "apply", "serve":
 		fmt.Fprintf(stderr, "netstate: command %q is not implemented\n", args[0])
 		return exitUsage
 	}
-	fmt.Fprintln(stderr, "netstate: expected --help or --version")
+	fmt.Fprintln(stderr, "netstate: unknown command or unexpected arguments")
 	fmt.Fprint(stderr, usage)
 	return exitUsage
 }
