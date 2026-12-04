@@ -96,6 +96,17 @@ func yamlValue(node *yaml.Node) (any, error) {
 			if err := node.Decode(&value); err != nil {
 				return nil, err
 			}
+			if node.ShortTag() == "!!float" {
+				number, err := json.Marshal(value)
+				if err != nil {
+					return nil, err
+				}
+				// Preserve the distinction between floating-point and integer input.
+				if !bytes.ContainsAny(number, ".eE") {
+					number = append(number, '.', '0')
+				}
+				return json.Number(number), nil
+			}
 			return value, nil
 		}
 	}

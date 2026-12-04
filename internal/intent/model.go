@@ -26,6 +26,7 @@ const (
 	SegmentKind          Kind       = "Segment"
 	RoutingInstanceKind  Kind       = "RoutingInstance"
 	StaticRouteKind      Kind       = "StaticRoute"
+	VendorExtensionKind  Kind       = "VendorExtension"
 )
 
 type Metadata struct {

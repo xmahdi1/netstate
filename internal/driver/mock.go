@@ -10,6 +10,8 @@ import (
 const (
 	MockID         intent.DriverRef = "example.mock"
 	MockDeviceName Feature          = "mock.device-name"
+	MockPlatform   Platform         = "mock"
+	MockOSRelease  OSRelease        = "fixture-v1"
 )
 
 type ObservationState = intent.ObservationState
@@ -24,15 +26,38 @@ func (Mock) ID() intent.DriverRef {
 }
 
 func (Mock) Capabilities() Capabilities {
-	return Capabilities{Render: []Feature{MockDeviceName}}
+	return Capabilities{
+		Render: []Feature{MockDeviceName},
+		Entries: []Capability{{
+			CapabilityRequest: mockRenderRequest(MockDeviceName),
+			Evidence:          EvidenceFixture,
+			EvidenceRef:       "driver.TestMockRendersDeviceFixture",
+		}},
+	}
 }
 
-func (Mock) Render(ctx context.Context, device intent.Name, feature Feature) (string, error) {
+func (Mock) ExtensionSchemas() []intent.ExtensionSchema {
+	return []intent.ExtensionSchema{{
+		Namespace: "example.mock/v1alpha1",
+		Fields: map[string]intent.ExtensionFieldSchema{
+			"note":    {Type: intent.ExtensionString, Required: true},
+			"enabled": {Type: intent.ExtensionBoolean},
+			"weight":  {Type: intent.ExtensionInteger},
+		},
+	}}
+}
+
+func mockRenderRequest(feature Feature) CapabilityRequest {
+	return CapabilityRequest{Platform: MockPlatform, OSRelease: MockOSRelease, Feature: feature, Transport: TransportOffline,
+		Operation: OperationRender, Mode: intent.ModeScoped}
+}
+
+func (mock Mock) Render(ctx context.Context, device intent.Name, feature Feature) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if feature != MockDeviceName {
-		return "", fmt.Errorf("%w: %q", ErrUnsupportedFeature, feature)
+	if err := mock.Capabilities().Require(mockRenderRequest(feature)); err != nil {
+		return "", err
 	}
 	return fmt.Sprintf("mock device %q", device), nil
 }

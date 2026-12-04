@@ -48,7 +48,7 @@ func connectedByTable(interfaces []CanonicalInterface) (map[routingTable]*connec
 	return tables, nil
 }
 
-func canonicalStaticRoutes(workspace Name, sources []networkDocument[StaticRouteSpec], devices map[ResourceID]Device, interfaces []CanonicalInterface, network networkResources) ([]CanonicalStaticRoute, error) {
+func canonicalStaticRoutes(workspace Name, sources []workspaceDocument[StaticRouteSpec], devices map[ResourceID]Device, interfaces []CanonicalInterface, network networkResources) ([]CanonicalStaticRoute, error) {
 	tables, err := connectedByTable(interfaces)
 	if err != nil {
 		return nil, err
