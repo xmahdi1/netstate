@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NetState intent document",
+  "description": "Structure of a single versioned YAML or JSON document. Run netstate validate to check the full workspace, including references and driver extension settings.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": {"const": "netstate.io/v1alpha1"},
+    "kind": {"type": "string"},
+    "metadata": {"$ref": "#/$defs/nameReference"},
+    "spec": {"type": "object"}
+  },
+  "oneOf": [
+    {"properties": {"kind": {"const": "Workspace"}, "spec": {"$ref": "#/$defs/workspace"}}},
+    {"properties": {"kind": {"const": "Device"}, "spec": {"$ref": "#/$defs/device"}}},
+    {"properties": {"kind": {"const": "Site"}, "spec": {"$ref": "#/$defs/site"}}},
+    {"properties": {"kind": {"const": "Link"}, "spec": {"$ref": "#/$defs/link"}}},
+    {"properties": {"kind": {"const": "InterfaceProfile"}, "spec": {"$ref": "#/$defs/interfaceProfile"}}},
+    {"properties": {"kind": {"const": "Segment"}, "spec": {"$ref": "#/$defs/segment"}}},
+    {"properties": {"kind": {"const": "RoutingInstance"}, "spec": {"$ref": "#/$defs/routingInstance"}}},
+    {"properties": {"kind": {"const": "StaticRoute"}, "spec": {"$ref": "#/$defs/staticRoute"}}},
+    {"properties": {"kind": {"const": "VendorExtension"}, "spec": {"$ref": "#/$defs/vendorExtension"}}}
+  ],
+  "$defs": {
+    "name": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+    "scope": {"anyOf": [{"const": ""}, {"$ref": "#/$defs/name"}]},
+    "nameReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {"name": {"$ref": "#/$defs/name"}, "scope": {"$ref": "#/$defs/scope"}}
+    },
+    "workspace": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sources": {"type": "array", "maxItems": 128, "items": {"type": "string", "minLength": 1}},
+        "defaults": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"interfaces": {"$ref": "#/$defs/interfaceSettings", "unevaluatedProperties": false}}
+        },
+        "management": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mode": {"enum": ["scoped", "authoritative"]},
+            "deletion": {"enum": ["preserve", "explicit", "prune"]},
+            "ownership": {"type": "array", "items": {"$ref": "#/$defs/managementTarget"}},
+            "adopt": {"type": "array", "items": {"$ref": "#/$defs/managementTarget"}},
+            "boundaries": {"type": "array", "items": {"$ref": "#/$defs/managementTarget"}}
+          }
+        }
+      }
+    },
+    "managementTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["device", "resource", "fields"],
+      "properties": {
+        "device": {"$ref": "#/$defs/nameReference"},
+        "resource": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "name"],
+          "properties": {
+            "kind": {"enum": ["Interface", "Segment", "StaticRoute"]},
+            "name": {"$ref": "#/$defs/name"},
+            "scope": {"$ref": "#/$defs/scope"}
+          }
+        },
+        "fields": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}}
+      }
+    },
+    "device": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["driver"],
+      "properties": {
+        "driver": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*(\\.[a-z0-9]+(-[a-z0-9]+)*)*$"},
+        "management": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "address": {"type": "string"},
+            "credentialRef": {"type": "string"}
+          }
+        },
+        "site": {"$ref": "#/$defs/nameReference"},
+        "interfaces": {
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/name"},
+          "additionalProperties": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:/+-]*$"}
+        }
+      }
+    },
+    "site": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"parent": {"$ref": "#/$defs/nameReference"}}
+    },
+    "endpoint": {
+      "type": "object",
+      "required": ["device", "interface"],
+      "properties": {
+        "device": {"$ref": "#/$defs/nameReference"},
+        "interface": {"$ref": "#/$defs/name"}
+      }
+    },
+    "link": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["endpoints"],
+      "properties": {
+        "endpoints": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {"$ref": "#/$defs/endpoint", "unevaluatedProperties": false}
+        }
+      }
+    },
+    "interfaceSettings": {
+      "type": "object",
+      "properties": {
+        "adminState": {"enum": ["up", "down"]},
+        "description": {"type": "string"},
+        "mtu": {"type": "integer", "minimum": 68, "maximum": 65535},
+        "switching": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode"],
+          "properties": {
+            "mode": {"enum": ["access", "trunk"]},
+            "accessSegment": {"$ref": "#/$defs/nameReference"},
+            "allowedSegments": {"type": "array", "items": {"$ref": "#/$defs/nameReference"}},
+            "nativeSegment": {"$ref": "#/$defs/nameReference"},
+            "taggedOnly": {"type": "boolean"}
+          }
+        },
+        "ipv4": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["addresses"],
+          "properties": {
+            "addresses": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+            "routingContext": {"$ref": "#/$defs/nameReference"}
+          }
+        }
+      }
+    },
+    "interfaceProfile": {
+      "$ref": "#/$defs/interfaceSettings",
+      "unevaluatedProperties": false,
+      "properties": {
+        "extends": {"type": "array", "items": {"$ref": "#/$defs/nameReference"}},
+        "targets": {
+          "type": "array",
+          "items": {
+            "allOf": [{"$ref": "#/$defs/endpoint"}, {"$ref": "#/$defs/interfaceSettings"}],
+            "unevaluatedProperties": false
+          }
+        }
+      }
+    },
+    "segment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["l2"],
+      "properties": {
+        "l2": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["vlanId"],
+          "properties": {"vlanId": {"type": "integer", "minimum": 1, "maximum": 4094}}
+        },
+        "members": {"type": "array", "items": {"$ref": "#/$defs/nameReference"}}
+      }
+    },
+    "routingInstance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["device"],
+      "properties": {"device": {"$ref": "#/$defs/nameReference"}}
+    },
+    "staticRoute": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["device", "destination"],
+      "anyOf": [{"required": ["nextHop"]}, {"required": ["interface"]}],
+      "properties": {
+        "device": {"$ref": "#/$defs/nameReference"},
+        "routingContext": {"$ref": "#/$defs/nameReference"},
+        "destination": {"type": "string"},
+        "nextHop": {"type": "string"},
+        "interface": {"$ref": "#/$defs/name"}
+      }
+    },
+    "vendorExtension": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["device", "namespace", "settings"],
+      "properties": {
+        "device": {"$ref": "#/$defs/nameReference"},
+        "namespace": {"type": "string"},
+        "settings": {
+          "type": "object",
+          "propertyNames": {"pattern": "^[a-z][a-zA-Z0-9]*$"},
+          "additionalProperties": {"type": ["boolean", "integer", "string"]}
+        }
+      }
+    }
+  }
+}

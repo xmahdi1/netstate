@@ -48,21 +48,18 @@ type Preview struct {
 	Text    string                `json:"text"`
 }
 
+// Validate checks workspace syntax and semantics without rendering previews.
+func Validate(ctx context.Context, registry driver.Registry, filename string) []Diagnostic {
+	_, _, diagnostics := loadIntent(ctx, registry, filename)
+	return diagnostics
+}
+
 // Compile loads a workspace, checks the selected targets, and renders local previews.
 func Compile(ctx context.Context, registry driver.Registry, filename string, options Options) Report {
 	report := Report{APIVersion: ReportVersion, Diagnostics: []Diagnostic{}}
-	if err := ctx.Err(); err != nil {
-		report.Diagnostics = append(report.Diagnostics, diagnostic(CodeCanceled, "/", err))
-		return report
-	}
-	loaded, err := intent.LoadWorkspace(filename)
-	if err != nil {
-		report.Diagnostics = append(report.Diagnostics, inputDiagnostic(CodeInvalidInput, filename, err))
-		return report
-	}
-	desired, err := loaded.Canonicalize(registry.ExtensionSchemas()...)
-	if err != nil {
-		report.Diagnostics = append(report.Diagnostics, inputDiagnostic(CodeInvalidIntent, filename, err))
+	loaded, desired, diagnostics := loadIntent(ctx, registry, filename)
+	if len(diagnostics) != 0 {
+		report.Diagnostics = diagnostics
 		return report
 	}
 	targets, diagnostics := selectTargets(desired, options.Targets)
@@ -89,6 +86,24 @@ func Compile(ctx context.Context, registry driver.Registry, filename string, opt
 		report.Output = &output
 	}
 	return report
+}
+
+func loadIntent(ctx context.Context, registry driver.Registry, filename string) (intent.LoadedWorkspace, intent.CanonicalWorkspace, []Diagnostic) {
+	if err := ctx.Err(); err != nil {
+		return intent.LoadedWorkspace{}, intent.CanonicalWorkspace{}, []Diagnostic{diagnostic(CodeCanceled, "/", err)}
+	}
+	loaded, err := intent.LoadWorkspace(filename)
+	if err != nil {
+		return intent.LoadedWorkspace{}, intent.CanonicalWorkspace{}, []Diagnostic{inputDiagnostic(CodeInvalidInput, filename, err)}
+	}
+	desired, err := loaded.Canonicalize(registry.ExtensionSchemas()...)
+	if err != nil {
+		return intent.LoadedWorkspace{}, intent.CanonicalWorkspace{}, []Diagnostic{inputDiagnostic(CodeInvalidIntent, filename, err)}
+	}
+	if err := ctx.Err(); err != nil {
+		return intent.LoadedWorkspace{}, intent.CanonicalWorkspace{}, []Diagnostic{diagnostic(CodeCanceled, "/", err)}
+	}
+	return loaded, desired, []Diagnostic{}
 }
 
 func renderTarget(ctx context.Context, registry driver.Registry, target selectedTarget, requirements []renderRequirement, mode intent.ManagementMode) (Preview, []Diagnostic) {

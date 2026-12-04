@@ -2,9 +2,9 @@
 
 NetState is a Go project for managing networks as code. The goal is to describe desired network state once and use platform drivers to manage physical, virtual, and cloud environments.
 
-NetState is in early development. The CLI provides help and version output. The code also includes an offline YAML and JSON workspace loader and a compiler that produces synthetic device previews through the mock driver.
+NetState is in early development. The CLI can create, validate, and compile local YAML and JSON workspaces. The compiler currently produces synthetic device previews through the mock driver.
 
-CLI workspace commands, real-device rendering, discovery, configuration planning, deployment, rollback, and the REST API are still planned. Running the CLI or tests requires no device or cloud account.
+Real-device rendering, discovery, configuration planning, deployment, rollback, and the REST API are planned. Running the CLI or tests requires no device or cloud account.
 
 ## Build and run
 
@@ -16,7 +16,18 @@ go run ./cmd/netstate --help
 go run ./cmd/netstate --version
 ~~~
 
-`netstate version` also prints the build version. Exit status 0 means success, 1 means an operation failed or was canceled, and 2 means invalid arguments or an unavailable command.
+Try the offline commands with a starter workspace.
+
+~~~sh
+go run ./cmd/netstate init example
+go run ./cmd/netstate validate -f example/netstate.yaml
+go run ./cmd/netstate compile -f example/netstate.yaml --out example/artifacts
+go run ./cmd/netstate schema
+~~~
+
+`netstate version` also prints the build version. Exit status 0 means success. Status 1 means an internal or file operation failed, or the command was canceled. Status 2 means invalid input, invalid arguments, or an unavailable command or rendering capability. Status 3 means the output path already exists.
+
+See the [intent documentation](docs/intent.md) for workspace files and command output.
 
 Run `make check` for formatting, vet, unit tests, the race detector, and a build. See [Contributing](CONTRIBUTING.md) for tool setup and additional checks.
 
