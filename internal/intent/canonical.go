@@ -19,11 +19,12 @@ type ResourceID struct {
 }
 
 type CanonicalWorkspace struct {
-	APIVersion APIVersion        `json:"apiVersion"`
-	ID         ResourceID        `json:"id"`
-	Devices    []CanonicalDevice `json:"devices"`
-	Sites      []CanonicalSite   `json:"sites,omitempty"`
-	Links      []CanonicalLink   `json:"links,omitempty"`
+	APIVersion APIVersion           `json:"apiVersion"`
+	ID         ResourceID           `json:"id"`
+	Devices    []CanonicalDevice    `json:"devices"`
+	Sites      []CanonicalSite      `json:"sites,omitempty"`
+	Links      []CanonicalLink      `json:"links,omitempty"`
+	Interfaces []CanonicalInterface `json:"interfaces,omitempty"`
 }
 
 type CanonicalDevice struct {
@@ -83,12 +84,17 @@ func LoadCanonicalWorkspace(filename string) (CanonicalWorkspace, error) {
 	if err != nil {
 		return CanonicalWorkspace{}, fmt.Errorf("%s: %w", filename, err)
 	}
+	interfaces, err := composeInterfaces(filename, workspaceName, loaded.Workspace.Spec.Defaults.Interfaces, loaded.profiles, knownDevices)
+	if err != nil {
+		return CanonicalWorkspace{}, err
+	}
 	return CanonicalWorkspace{
 		APIVersion: loaded.Workspace.APIVersion,
 		ID:         documentID(workspaceName, loaded.Workspace.Document),
 		Devices:    devices,
 		Sites:      sites,
 		Links:      links,
+		Interfaces: interfaces,
 	}, nil
 }
 

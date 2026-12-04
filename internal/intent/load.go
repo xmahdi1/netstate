@@ -1,6 +1,7 @@
 package intent
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -20,9 +21,10 @@ type LoadedWorkspace struct {
 	Devices   []Device
 	Sites     []Site
 	Links     []Link
+	profiles  []InterfaceProfile
 }
 
-// LoadWorkspace reads a manifest and its listed inventory documents in file order.
+// LoadWorkspace reads a manifest and its listed source documents in file order.
 // Each source path is relative to the manifest's directory.
 func LoadWorkspace(filename string) (LoadedWorkspace, error) {
 	directory := filepath.Dir(filename)
@@ -33,7 +35,7 @@ func LoadWorkspace(filename string) (LoadedWorkspace, error) {
 	defer root.Close()
 
 	var result LoadedWorkspace
-	usedBytes, err := loadFile(root, filepath.Base(filename), maxWorkspaceBytes, false, func(data []byte) error {
+	usedBytes, err := loadFile(root, filepath.Base(filename), maxWorkspaceBytes, false, func(data []byte, _ int) error {
 		var err error
 		result.Workspace, err = decodeWorkspace(data)
 		return err
@@ -53,16 +55,19 @@ func LoadWorkspace(filename string) (LoadedWorkspace, error) {
 		if err != nil {
 			return LoadedWorkspace{}, fmt.Errorf("%s: spec.sources[%d]: %w", filename, i, err)
 		}
-		size, err := loadFile(root, local, maxWorkspaceBytes-usedBytes, true, result.addInventoryDocument)
+		sourcePath := filepath.Join(directory, local)
+		size, err := loadFile(root, local, maxWorkspaceBytes-usedBytes, true, func(data []byte, line int) error {
+			return result.addSourceDocument(data, sourcePath, line)
+		})
 		if err != nil {
-			return LoadedWorkspace{}, fmt.Errorf("%s: %w", filepath.Join(directory, local), err)
+			return LoadedWorkspace{}, fmt.Errorf("%s: %w", sourcePath, err)
 		}
 		usedBytes += size
 	}
 	return result, nil
 }
 
-func (workspace *LoadedWorkspace) addInventoryDocument(data []byte) error {
+func (workspace *LoadedWorkspace) addSourceDocument(data []byte, path string, line int) error {
 	header, err := readDocumentHeader(data)
 	if err != nil {
 		return err
@@ -98,13 +103,26 @@ func (workspace *LoadedWorkspace) addInventoryDocument(data []byte) error {
 			return errors.New("spec is required")
 		}
 		workspace.Links = append(workspace.Links, link)
+	case InterfaceProfileKind:
+		var profile InterfaceProfile
+		if err := decodeVersioned(data, &profile); err != nil {
+			return err
+		}
+		if err := profile.Document.validate(InterfaceProfileKind); err != nil {
+			return err
+		}
+		if profile.Spec == nil {
+			return errors.New("spec is required")
+		}
+		profile.source = fmt.Sprintf("%s:%d", path, line)
+		workspace.profiles = append(workspace.profiles, profile)
 	default:
-		return errors.New("kind must be Device, Site, or Link in an inventory source")
+		return errors.New("kind must be Device, Site, Link, or InterfaceProfile in a workspace source")
 	}
 	return nil
 }
 
-func loadFile(root *os.Root, name string, remaining int, multiDocument bool, visit func([]byte) error) (int, error) {
+func loadFile(root *os.Root, name string, remaining int, multiDocument bool, visit func([]byte, int) error) (int, error) {
 	extension := strings.ToLower(filepath.Ext(name))
 	switch extension {
 	case ".json", ".yaml", ".yml":
@@ -126,7 +144,8 @@ func loadFile(root *os.Root, name string, remaining int, multiDocument bool, vis
 		if err := checkJSON(data); err != nil {
 			return 0, err
 		}
-		return len(data), visit(data)
+		leading := len(data) - len(bytes.TrimLeft(data, " \t\r\n"))
+		return len(data), visit(data, 1+bytes.Count(data[:leading], []byte("\n")))
 	}
 	return len(data), readYAML(data, multiDocument, visit)
 }

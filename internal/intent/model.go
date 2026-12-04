@@ -16,11 +16,12 @@ type CredentialRef string
 type NativeInterface string
 
 const (
-	V1Alpha1      APIVersion = "netstate.io/v1alpha1"
-	WorkspaceKind Kind       = "Workspace"
-	DeviceKind    Kind       = "Device"
-	SiteKind      Kind       = "Site"
-	LinkKind      Kind       = "Link"
+	V1Alpha1             APIVersion = "netstate.io/v1alpha1"
+	WorkspaceKind        Kind       = "Workspace"
+	DeviceKind           Kind       = "Device"
+	SiteKind             Kind       = "Site"
+	LinkKind             Kind       = "Link"
+	InterfaceProfileKind Kind       = "InterfaceProfile"
 )
 
 type Metadata struct {
@@ -40,7 +41,8 @@ type Workspace struct {
 }
 
 type WorkspaceSpec struct {
-	Sources []string `json:"sources"`
+	Sources  []string          `json:"sources"`
+	Defaults WorkspaceDefaults `json:"defaults,omitzero"`
 }
 
 type Device struct {
