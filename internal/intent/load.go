@@ -17,15 +17,27 @@ const (
 )
 
 type LoadedWorkspace struct {
-	Workspace  Workspace
-	Devices    []Device
-	Sites      []Site
-	Links      []Link
-	profiles   []InterfaceProfile
-	segments   []workspaceDocument[SegmentSpec]
-	instances  []workspaceDocument[RoutingInstanceSpec]
-	routes     []workspaceDocument[StaticRouteSpec]
-	extensions []workspaceDocument[VendorExtensionSpec]
+	Workspace     Workspace
+	Devices       []Device
+	Sites         []Site
+	Links         []Link
+	profiles      []InterfaceProfile
+	segments      []workspaceDocument[SegmentSpec]
+	instances     []workspaceDocument[RoutingInstanceSpec]
+	routes        []workspaceDocument[StaticRouteSpec]
+	extensions    []workspaceDocument[VendorExtensionSpec]
+	filename      string
+	deviceSources map[ResourceRef]SourceLocation
+}
+
+type SourceLocation struct {
+	File string `json:"file"`
+	Line int    `json:"line"`
+}
+
+// DeviceSource returns a location relative to the workspace manifest.
+func (workspace LoadedWorkspace) DeviceSource(id ResourceID) SourceLocation {
+	return workspace.deviceSources[id.ResourceRef]
 }
 
 // LoadWorkspace reads a manifest and its listed source documents in file order.
@@ -34,44 +46,45 @@ func LoadWorkspace(filename string) (LoadedWorkspace, error) {
 	directory := filepath.Dir(filename)
 	root, err := os.OpenRoot(directory)
 	if err != nil {
-		return LoadedWorkspace{}, fmt.Errorf("%s: %w", filename, err)
+		return LoadedWorkspace{}, &InputError{File: filename, Path: "/", Err: err}
 	}
 	defer root.Close()
 
-	var result LoadedWorkspace
+	result := LoadedWorkspace{filename: filename, deviceSources: make(map[ResourceRef]SourceLocation)}
 	usedBytes, err := loadFile(root, filepath.Base(filename), maxWorkspaceBytes, false, func(data []byte, _ int) error {
 		var err error
 		result.Workspace, err = decodeWorkspace(data)
 		return err
 	})
 	if err != nil {
-		return LoadedWorkspace{}, fmt.Errorf("%s: %w", filename, err)
+		return LoadedWorkspace{}, &InputError{File: filename, Err: err}
 	}
 	sources := result.Workspace.Spec.Sources
 	if len(sources) > maxSourceFiles {
-		return LoadedWorkspace{}, fmt.Errorf("%s: spec.sources exceeds %d files", filename, maxSourceFiles)
+		return LoadedWorkspace{}, &InputError{File: filename, Path: "/spec/sources", Err: fmt.Errorf("spec.sources exceeds %d files", maxSourceFiles)}
 	}
 	for i, source := range sources {
 		if !fs.ValidPath(source) || source == "." || strings.ContainsAny(source, "\\:") {
-			return LoadedWorkspace{}, fmt.Errorf("%s: spec.sources[%d] must be a relative file path within the workspace", filename, i)
+			return LoadedWorkspace{}, &InputError{File: filename, Path: fmt.Sprintf("/spec/sources/%d", i),
+				Err: fmt.Errorf("spec.sources[%d] must be a relative file path within the workspace", i)}
 		}
 		local, err := filepath.Localize(source)
 		if err != nil {
-			return LoadedWorkspace{}, fmt.Errorf("%s: spec.sources[%d]: %w", filename, i, err)
+			return LoadedWorkspace{}, &InputError{File: filename, Path: fmt.Sprintf("/spec/sources/%d", i), Err: fmt.Errorf("spec.sources[%d]: %w", i, err)}
 		}
 		sourcePath := filepath.Join(directory, local)
 		size, err := loadFile(root, local, maxWorkspaceBytes-usedBytes, true, func(data []byte, line int) error {
-			return result.addSourceDocument(data, sourcePath, line)
+			return result.addSourceDocument(data, sourcePath, SourceLocation{File: source, Line: line})
 		})
 		if err != nil {
-			return LoadedWorkspace{}, fmt.Errorf("%s: %w", sourcePath, err)
+			return LoadedWorkspace{}, &InputError{File: sourcePath, Err: err}
 		}
 		usedBytes += size
 	}
 	return result, nil
 }
 
-func (workspace *LoadedWorkspace) addSourceDocument(data []byte, path string, line int) error {
+func (workspace *LoadedWorkspace) addSourceDocument(data []byte, path string, location SourceLocation) error {
 	header, err := readDocumentHeader(data)
 	if err != nil {
 		return err
@@ -83,6 +96,7 @@ func (workspace *LoadedWorkspace) addSourceDocument(data []byte, path string, li
 			return err
 		}
 		workspace.Devices = append(workspace.Devices, device)
+		workspace.deviceSources[documentID(workspace.Workspace.Metadata.Name, device.Document).ResourceRef] = location
 	case SiteKind:
 		var site Site
 		if err := decodeVersioned(data, &site); err != nil {
@@ -118,7 +132,7 @@ func (workspace *LoadedWorkspace) addSourceDocument(data []byte, path string, li
 		if profile.Spec == nil {
 			return errors.New("spec is required")
 		}
-		profile.source = fmt.Sprintf("%s:%d", path, line)
+		profile.source = fmt.Sprintf("%s:%d", path, location.Line)
 		workspace.profiles = append(workspace.profiles, profile)
 	case SegmentKind:
 		return addTypedDocument(data, header.Kind, &workspace.segments)

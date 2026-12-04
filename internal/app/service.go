@@ -1,7 +1,12 @@
 // Package app contains the services called by NetState entry points.
 package app
 
-import "context"
+import (
+	"context"
+
+	"github.com/xmahdi1/netstate/internal/compiler"
+	"github.com/xmahdi1/netstate/internal/driver"
+)
 
 // Service implements application operations independently of CLI output.
 type Service struct {
@@ -17,4 +22,13 @@ func (s Service) Version(ctx context.Context) (string, error) {
 		return "", err
 	}
 	return s.version, nil
+}
+
+// Compile produces a provisional offline report without contacting devices.
+func (s Service) Compile(ctx context.Context, manifest string, options compiler.Options) (compiler.Report, error) {
+	registry, err := driver.NewRegistry(driver.Mock{})
+	if err != nil {
+		return compiler.Report{}, err
+	}
+	return compiler.Compile(ctx, registry, manifest, options), nil
 }

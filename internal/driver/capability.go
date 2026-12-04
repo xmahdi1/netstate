@@ -14,7 +14,8 @@ type Operation string
 type EvidenceKind string
 
 const (
-	TransportOffline Transport = "offline"
+	TransportOffline  Transport = "offline"
+	FeatureDeviceName Feature   = "mock.device-name"
 
 	OperationRender   Operation = "render"
 	OperationDiscover Operation = "discover"
