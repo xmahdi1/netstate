@@ -8,16 +8,24 @@ fail() {
 
 if [[ ${1:-} != --inside ]]; then
     mode=${1:-test}
-    [[ $# -le 1 && ( $mode == test || $mode == shell ) ]] || fail 'Usage: run.sh [test|shell]'
+    report=
+    case "$mode" in
+        test|shell) [[ $# -le 1 ]] || fail 'Usage: run.sh [test|shell|render REPORT]' ;;
+        render)
+            [[ $# -eq 2 && -f $2 ]] || fail 'Usage: run.sh render REPORT'
+            report=$(realpath -- "$2")
+            ;;
+        *) fail 'Usage: run.sh [test|shell|render REPORT]' ;;
+    esac
     [[ $EUID -eq 0 ]] || fail 'Run as root on the disposable Linux lab host.'
     [[ $mode != shell || -t 0 ]] || fail 'Shell mode requires a terminal.'
     script=$(readlink -f -- "${BASH_SOURCE[0]}")
     exec unshare --mount --net --pid --fork --mount-proc --kill-child --propagation private \
-        bash "$script" --inside "$mode" "$(readlink /proc/self/ns/net)" "$(readlink /proc/self/ns/mnt)"
+        bash "$script" --inside "$mode" "$(readlink /proc/self/ns/net)" "$(readlink /proc/self/ns/mnt)" "$report"
 fi
 
 # Check isolation before touching interfaces or runtime directories.
-[[ $# -eq 4 && $$ -eq 1 && $3 != "$(readlink /proc/self/ns/net)" &&
+[[ $# -eq 5 && $$ -eq 1 && $3 != "$(readlink /proc/self/ns/net)" &&
     $4 != "$(readlink /proc/self/ns/mnt)" ]] || fail 'Network, PID and mount isolation are required.'
 [[ $(ip -o link show | cut -d: -f2 | tr -d ' ') == lo ]] || fail 'The lab namespace must begin with loopback only.'
 trap 'exit 130' INT
@@ -28,6 +36,9 @@ export PATH="/usr/lib/frr:$PATH"
 for dependency in ip bridge ping sysctl timeout zebra mgmtd staticd vtysh; do
     command -v "$dependency" >/dev/null || fail "Missing dependency: $dependency"
 done
+if [[ $2 == render ]]; then
+    command -v jq >/dev/null || fail 'The render check requires jq.'
+fi
 if [[ ! -d /etc/frr || ! -d /var/lib/frr ]] || ! getent passwd frr >/dev/null; then
     fail 'Install the FRRouting package with its service account and directories.'
 fi
@@ -103,12 +114,36 @@ start_frr() {
 
 has_static_route() {
     local router=$1 prefix=$2 next_hop=$3
-    ip -n "$router" -4 route show exact "$prefix" | grep -q -F "via $next_hop "
+    ip -n "$router" -4 route show exact "$prefix" | grep -q -F "via $next_hop dev transit "
 }
 
 wait_for_routes() {
     wait_for has_static_route router-a 198.51.100.0/24 203.0.113.2 || fail 'Router A did not install its static route.'
     wait_for has_static_route router-b 192.0.2.0/24 203.0.113.1 || fail 'Router B did not install its static route.'
+}
+
+load_rendered_preview() {
+    local router=$1 address=$2 destination=$3 next_hop=$4 report=$5 preview expected routes
+    local -a lines
+    preview=$(jq -er --arg router "$router" '
+        select(.output.provisional == true and .output.applicable == false)
+        | [.output.previews[] | select(.driver == "linux.frr" and .device.workspace == "open-lab" and .device.name == $router)]
+        | select(length == 1) | .[0].text
+    ' "$report") || fail "No offline Linux/FRR preview for $router."
+    # Accept only the commands for this lab fixture before passing data to either native loader.
+    printf -v expected '# iproute2 batch\nlink set dev transit up\nlink set dev transit mtu 1400\naddress add %s dev transit\n# FRRouting configuration\nip route %s %s transit' \
+        "$address" "$destination" "$next_hop"
+    [[ $preview == "$expected" ]] || fail "Unexpected rendered commands for $router."
+    mapfile -t lines <<< "$preview"
+    printf '%s\n' "${lines[@]:1:3}" | ip -n "$router" -batch -
+    routes="/run/frr/$router/rendered.conf"
+    printf '%s\n' "${lines[5]}" >"$routes"
+    frr_cli "$router" -f "$routes"
+    ip -n "$router" -j link show dev transit |
+        jq -e '.[0] | .mtu == 1400 and (.flags | index("UP") != null)' >/dev/null
+    ip -n "$router" -4 -j address show dev transit | jq -e --arg address "$address" '
+        any(.[0].addr_info[]; "\(.local)/\(.prefixlen)" == $address)
+    ' >/dev/null
 }
 
 for node in client-a guest switch router-a router-b client-b operator; do
@@ -137,8 +172,13 @@ ip -n router-a link add link lan name lan.10 type vlan id 10
 ip -n router-a link set lan.10 up
 address router-a lan.10 192.0.2.1/24
 address router-b lan 198.51.100.1/24
-address router-a transit 203.0.113.1/30
-address router-b transit 203.0.113.2/30
+if [[ $2 == render ]]; then
+    ip -n router-a link set dev transit down
+    ip -n router-b link set dev transit down
+else
+    address router-a transit 203.0.113.1/30
+    address router-b transit 203.0.113.2/30
+fi
 address client-a eth0 192.0.2.10/24
 address guest eth0 192.0.2.20/24
 address client-b eth0 198.51.100.10/24
@@ -156,9 +196,17 @@ for router in router-a router-b; do
 done
 
 expect_blocked client-a 198.51.100.10
-frr_cli router-a -c 'configure terminal' -c 'ip route 198.51.100.0/24 203.0.113.2'
-frr_cli router-b -c 'configure terminal' -c 'ip route 192.0.2.0/24 203.0.113.1'
+if [[ $2 == render ]]; then
+    load_rendered_preview router-a 203.0.113.1/30 198.51.100.0/24 203.0.113.2 "$5"
+    load_rendered_preview router-b 203.0.113.2/30 192.0.2.0/24 203.0.113.1 "$5"
+else
+    frr_cli router-a -c 'configure terminal' -c 'ip route 198.51.100.0/24 203.0.113.2'
+    frr_cli router-b -c 'configure terminal' -c 'ip route 192.0.2.0/24 203.0.113.1'
+fi
 wait_for_routes
+if [[ $2 == render ]]; then
+    printf 'PASS: Both routers accepted the generated Linux interface and FRRouting configuration.\n'
+fi
 ping_from client-a 198.51.100.10 >/dev/null || fail 'Client A could not reach client B.'
 ping_from client-b 192.0.2.10 >/dev/null || fail 'Client B could not reach client A.'
 printf 'PASS: FRR routes carry traffic in both directions.\n'

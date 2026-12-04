@@ -6,6 +6,7 @@ import (
 
 	"github.com/xmahdi1/netstate/internal/compiler"
 	"github.com/xmahdi1/netstate/internal/driver"
+	"github.com/xmahdi1/netstate/internal/drivers/linuxfrr"
 )
 
 // Service implements application operations independently of CLI output.
@@ -26,7 +27,7 @@ func (s Service) Version(ctx context.Context) (string, error) {
 
 // Compile produces a provisional offline report without contacting devices.
 func (s Service) Compile(ctx context.Context, manifest string, options compiler.Options) (compiler.Report, error) {
-	registry, err := driver.NewRegistry(driver.Mock{})
+	registry, err := builtInDrivers()
 	if err != nil {
 		return compiler.Report{}, err
 	}
@@ -42,10 +43,14 @@ type ValidationReport struct {
 }
 
 func (s Service) Validate(ctx context.Context, manifest string) (ValidationReport, error) {
-	registry, err := driver.NewRegistry(driver.Mock{})
+	registry, err := builtInDrivers()
 	if err != nil {
 		return ValidationReport{}, err
 	}
 	diagnostics := compiler.Validate(ctx, registry, manifest)
 	return ValidationReport{APIVersion: ValidationVersion, Valid: len(diagnostics) == 0, Diagnostics: diagnostics}, nil
+}
+
+func builtInDrivers() (driver.Registry, error) {
+	return driver.NewRegistry(driver.Mock{}, linuxfrr.Driver{})
 }

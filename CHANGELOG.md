@@ -21,3 +21,4 @@
 - Added an isolated Linux and FRRouting lab with independent routing, VLAN isolation, management and recovery probes.
 - Added internal SSH and TLS verification with enrolled targets, bounded sessions, and a redacting credential resolver interface.
 - Added first-party driver contracts for rendering, observation, planning, execution, verification, and recovery, with shared renderer tests.
+- Added offline Linux/FRRouting rendering for selected interface and IPv4 static route settings, with a reproducible lab check.

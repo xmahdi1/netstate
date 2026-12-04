@@ -35,6 +35,18 @@ Linux supplies interfaces, VLAN membership and IP addresses. FRRouting supplies 
 
 The script uses kernel route inspection and ICMP probes from client namespaces. It checks that traffic is blocked before the static routes are added and passes in both directions after they are installed. It temporarily moves the guest to VLAN 10 to prove that the same probe can pass, then restores VLAN 20 and verifies isolation. A transit link failure cuts client traffic while the operator still reaches both routers. The final probe checks recovery after the link is restored.
 
+## Check generated configuration
+
+The checked-in workspace configures the two transit interfaces and routes. It builds on the same isolated topology and requires `jq` in addition to the lab dependencies.
+
+~~~sh
+go build -o bin/netstate ./cmd/netstate
+bin/netstate compile --format json -f labs/open/intent/netstate.yaml > bin/open-lab.json
+sudo ./labs/open/run.sh render bin/open-lab.json
+~~~
+
+The lab checks that the report contains exactly the expected native lines for the two routers before sending them to iproute2 and FRRouting. It then verifies the resulting interface state, routes, and forwarding. NetState compiles the report offline. The lab owns all configuration changes inside its disposable namespaces.
+
 ## Inspect and clean up
 
 ~~~sh
