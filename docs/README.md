@@ -7,3 +7,5 @@ See [Intent documents](intent.md) for the experimental workspace and device form
 See [Drivers](drivers.md) for the offline mock and registry.
 
 Run the [Linux and FRRouting lab](../labs/open/README.md) to check routing, VLAN isolation and recovery in disposable namespaces.
+
+See the [SR Linux transport evaluation](compatibility/srlinux-transports.md) for the lab release and tested management interfaces.

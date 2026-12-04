@@ -1,6 +1,6 @@
 # ADR 007 — Reference lab platforms
 
-**Status** Blocked for commercial platform selection.
+**Status** Linux/FRR lab and SR Linux transport evaluation available. Feature qualification is pending.
 
 ## Context
 
@@ -9,6 +9,8 @@ A cross-platform architecture needs evidence from genuinely different implementa
 ## Proposal
 
 Start with a reproducible Linux/FRR lab and add one commercial network OS when the exact release, legal access, and a suitable test environment are confirmed. Qualify specific features with repeatable positive and negative checks.
+
+The open lab uses Linux networking and FRR. The first commercial transport evaluation used the vendor's pinned SR Linux `25.10.5-111` image. [Open lab](../../labs/open/README.md) · [SR Linux transport evidence](../compatibility/srlinux-transports.md)
 
 ## Alternatives
 
