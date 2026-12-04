@@ -4,7 +4,7 @@ NetState's intent model uses `netstate.io/v1alpha1`. A `Workspace` names a colle
 
 The [workspace](../internal/intent/testdata/workspace.json) and [device](../internal/intent/testdata/device.json) fixtures use a fictional driver. The Go types and validation in [`internal/intent`](../internal/intent/model.go) define this early document format. The format is experimental.
 
-The internal loader accepts a single `Workspace` manifest in `.yaml`, `.yml`, or `.json` format. `spec.sources` lists files containing `Device`, `Site`, `Link`, `InterfaceProfile`, `Segment`, `RoutingInstance`, or `StaticRoute` documents. Each YAML source can contain several documents separated by `---`. Each JSON source contains one document.
+The internal loader accepts a single `Workspace` manifest in `.yaml`, `.yml`, or `.json` format. `spec.sources` lists files containing `Device`, `Site`, `Link`, `InterfaceProfile`, `Segment`, `RoutingInstance`, `StaticRoute`, or `VendorExtension` documents. Each YAML source can contain several documents separated by `---`. Each JSON source contains one document.
 
 Source paths are relative to the manifest directory and use forward slashes. The loader rejects URLs, parent-directory traversal, and symlinks that escape that directory. Files are limited to 1 MiB each, with up to 128 source files and 16 MiB per workspace. Documents may nest up to 32 levels. Field names are case-sensitive. Duplicate fields, unknown fields, unsupported versions, YAML aliases and anchors, and custom YAML tags are errors.
 
@@ -74,3 +74,19 @@ management:
 The supported field names are `adminState`, `description`, `ipv4`, `mtu`, and `switching` for `Interface`, `vlanId` for `Segment`, and `destination`, `nextHop`, `egress`, and `routingContext` for `StaticRoute`. Unknown fields, wildcards, and overlapping declarations for the same device, resource, and field are errors.
 
 `deletion: explicit` records a policy that permits separately requested removals. `deletion: prune` records opt-in to future pruning of eligible fields. These policies record intent only. Removal planning still requires complete observations, scope checks, and approval.
+
+## Vendor extensions
+
+A `VendorExtension` names one device and a schema namespace owned by that device's driver. The namespace combines the driver ID and an exact version, such as `example.mock/v1alpha1`. Each device can have one extension document per namespace.
+
+```yaml
+apiVersion: netstate.io/v1alpha1
+kind: VendorExtension
+metadata: {name: edge-preview}
+spec:
+  device: {name: edge-a}
+  namespace: example.mock/v1alpha1
+  settings: {note: "Example preview", enabled: false, weight: 0}
+```
+
+The driver schema declares each field's string, boolean, or integer type and whether it is required. Missing schemas, undeclared fields, invalid types, and `null` values are errors. Extension settings stay in their own canonical records, so matching field names cannot change core intent. The example schema is for fixtures.

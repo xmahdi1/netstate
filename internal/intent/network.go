@@ -7,7 +7,7 @@ import (
 	"slices"
 )
 
-type networkDocument[T any] struct {
+type workspaceDocument[T any] struct {
 	Document
 	Spec *T `json:"spec"`
 }
@@ -57,7 +57,7 @@ type networkResources struct {
 	instances map[ResourceID]CanonicalRoutingInstance
 }
 
-func canonicalSegments(workspace Name, sources []networkDocument[SegmentSpec], devices map[ResourceID]Device) ([]CanonicalSegment, map[ResourceID]CanonicalSegment, error) {
+func canonicalSegments(workspace Name, sources []workspaceDocument[SegmentSpec], devices map[ResourceID]Device) ([]CanonicalSegment, map[ResourceID]CanonicalSegment, error) {
 	result := make([]CanonicalSegment, 0, len(sources))
 	byID := make(map[ResourceID]CanonicalSegment, len(sources))
 	type scopedVLAN struct {
@@ -100,7 +100,7 @@ func canonicalSegments(workspace Name, sources []networkDocument[SegmentSpec], d
 	return result, byID, nil
 }
 
-func canonicalRoutingInstances(workspace Name, sources []networkDocument[RoutingInstanceSpec], devices map[ResourceID]Device) ([]CanonicalRoutingInstance, map[ResourceID]CanonicalRoutingInstance, error) {
+func canonicalRoutingInstances(workspace Name, sources []workspaceDocument[RoutingInstanceSpec], devices map[ResourceID]Device) ([]CanonicalRoutingInstance, map[ResourceID]CanonicalRoutingInstance, error) {
 	result := make([]CanonicalRoutingInstance, 0, len(sources))
 	byID := make(map[ResourceID]CanonicalRoutingInstance, len(sources))
 	for _, source := range sources {

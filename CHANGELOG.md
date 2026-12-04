@@ -15,3 +15,4 @@
 - Added interface profiles, workspace defaults, and diagnostics for conflicting settings.
 - Added offline validation for interface MTUs, VLAN segments and port modes, and IPv4 static routes.
 - Added scoped management defaults and explicit ownership, adoption, and authority boundaries.
+- Added exact capability checks and versioned, typed driver extension settings.

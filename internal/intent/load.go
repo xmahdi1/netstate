@@ -17,14 +17,15 @@ const (
 )
 
 type LoadedWorkspace struct {
-	Workspace Workspace
-	Devices   []Device
-	Sites     []Site
-	Links     []Link
-	profiles  []InterfaceProfile
-	segments  []networkDocument[SegmentSpec]
-	instances []networkDocument[RoutingInstanceSpec]
-	routes    []networkDocument[StaticRouteSpec]
+	Workspace  Workspace
+	Devices    []Device
+	Sites      []Site
+	Links      []Link
+	profiles   []InterfaceProfile
+	segments   []workspaceDocument[SegmentSpec]
+	instances  []workspaceDocument[RoutingInstanceSpec]
+	routes     []workspaceDocument[StaticRouteSpec]
+	extensions []workspaceDocument[VendorExtensionSpec]
 }
 
 // LoadWorkspace reads a manifest and its listed source documents in file order.
@@ -120,19 +121,21 @@ func (workspace *LoadedWorkspace) addSourceDocument(data []byte, path string, li
 		profile.source = fmt.Sprintf("%s:%d", path, line)
 		workspace.profiles = append(workspace.profiles, profile)
 	case SegmentKind:
-		return addNetworkDocument(data, header.Kind, &workspace.segments)
+		return addTypedDocument(data, header.Kind, &workspace.segments)
 	case RoutingInstanceKind:
-		return addNetworkDocument(data, header.Kind, &workspace.instances)
+		return addTypedDocument(data, header.Kind, &workspace.instances)
 	case StaticRouteKind:
-		return addNetworkDocument(data, header.Kind, &workspace.routes)
+		return addTypedDocument(data, header.Kind, &workspace.routes)
+	case VendorExtensionKind:
+		return addTypedDocument(data, header.Kind, &workspace.extensions)
 	default:
 		return fmt.Errorf("unsupported workspace source kind %q", header.Kind)
 	}
 	return nil
 }
 
-func addNetworkDocument[T any](data []byte, kind Kind, documents *[]networkDocument[T]) error {
-	var document networkDocument[T]
+func addTypedDocument[T any](data []byte, kind Kind, documents *[]workspaceDocument[T]) error {
+	var document workspaceDocument[T]
 	if err := decodeVersioned(data, &document); err != nil {
 		return err
 	}

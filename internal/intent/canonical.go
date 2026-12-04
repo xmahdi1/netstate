@@ -29,6 +29,7 @@ type CanonicalWorkspace struct {
 	RoutingInstances []CanonicalRoutingInstance `json:"routingInstances,omitempty"`
 	StaticRoutes     []CanonicalStaticRoute     `json:"staticRoutes,omitempty"`
 	Management       CanonicalManagement        `json:"management"`
+	Extensions       []CanonicalExtension       `json:"extensions,omitempty"`
 }
 
 type CanonicalDevice struct {
@@ -70,7 +71,7 @@ const (
 )
 
 // LoadCanonicalWorkspace loads and normalizes desired state without consulting devices.
-func LoadCanonicalWorkspace(filename string) (CanonicalWorkspace, error) {
+func LoadCanonicalWorkspace(filename string, schemas ...ExtensionSchema) (CanonicalWorkspace, error) {
 	loaded, err := LoadWorkspace(filename)
 	if err != nil {
 		return CanonicalWorkspace{}, err
@@ -112,6 +113,10 @@ func LoadCanonicalWorkspace(filename string) (CanonicalWorkspace, error) {
 	if err != nil {
 		return CanonicalWorkspace{}, fmt.Errorf("%s: spec.management: %w", filename, err)
 	}
+	extensions, err := canonicalExtensions(workspaceName, loaded.extensions, knownDevices, schemas)
+	if err != nil {
+		return CanonicalWorkspace{}, fmt.Errorf("%s: %w", filename, err)
+	}
 	return CanonicalWorkspace{
 		APIVersion:       loaded.Workspace.APIVersion,
 		ID:               documentID(workspaceName, loaded.Workspace.Document),
@@ -123,6 +128,7 @@ func LoadCanonicalWorkspace(filename string) (CanonicalWorkspace, error) {
 		RoutingInstances: instances,
 		StaticRoutes:     routes,
 		Management:       management,
+		Extensions:       extensions,
 	}, nil
 }
 
