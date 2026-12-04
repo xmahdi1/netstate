@@ -1,0 +1,102 @@
+{
+  "apiVersion": "netstate.io/compile/v1alpha1",
+  "diagnostics": [],
+  "output": {
+    "desired": {
+      "apiVersion": "netstate.io/v1alpha1",
+      "id": {
+        "workspace": "demo",
+        "kind": "Workspace",
+        "name": "demo"
+      },
+      "devices": [
+        {
+          "id": {
+            "workspace": "demo",
+            "kind": "Device",
+            "name": "switch-a"
+          },
+          "driver": "example.mock"
+        },
+        {
+          "id": {
+            "workspace": "demo",
+            "kind": "Device",
+            "name": "switch-b"
+          },
+          "driver": "example.mock"
+        },
+        {
+          "id": {
+            "workspace": "demo",
+            "kind": "Device",
+            "name": "switch-c"
+          },
+          "driver": "example.mock"
+        }
+      ],
+      "management": {
+        "mode": "scoped",
+        "deletion": "preserve"
+      }
+    },
+    "previews": [
+      {
+        "device": {
+          "workspace": "demo",
+          "kind": "Device",
+          "name": "switch-a"
+        },
+        "driver": "example.mock",
+        "profile": {
+          "platform": "mock",
+          "osRelease": "fixture-v1",
+          "transport": "offline"
+        },
+        "source": {
+          "file": "switch-a.yaml",
+          "line": 2
+        },
+        "text": "mock device \"switch-a\""
+      },
+      {
+        "device": {
+          "workspace": "demo",
+          "kind": "Device",
+          "name": "switch-b"
+        },
+        "driver": "example.mock",
+        "profile": {
+          "platform": "mock",
+          "osRelease": "fixture-v1",
+          "transport": "offline"
+        },
+        "source": {
+          "file": "switch-b.yaml",
+          "line": 2
+        },
+        "text": "mock device \"switch-b\""
+      },
+      {
+        "device": {
+          "workspace": "demo",
+          "kind": "Device",
+          "name": "switch-c"
+        },
+        "driver": "example.mock",
+        "profile": {
+          "platform": "mock",
+          "osRelease": "fixture-v1",
+          "transport": "offline"
+        },
+        "source": {
+          "file": "switch-c.yaml",
+          "line": 2
+        },
+        "text": "mock device \"switch-c\""
+      }
+    ],
+    "provisional": true,
+    "applicable": false
+  }
+}

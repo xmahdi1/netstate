@@ -44,10 +44,11 @@ func TestCompileProducesStableOfflinePreview(t *testing.T) {
 			t.Fatalf("unexpected preview: %+v", preview)
 		}
 	}
-	want, err := json.Marshal(first)
+	want, err := os.ReadFile(filepath.Join("testdata", "offline.golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkGoldenReport(t, first, want)
 	random := rand.New(rand.NewSource(42))
 	shuffled := slices.Clone(files)
 	for range 12 {
@@ -57,10 +58,18 @@ func TestCompileProducesStableOfflinePreview(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		encoded, err := json.Marshal(report)
-		if err != nil || string(want) != string(encoded) {
-			t.Fatalf("source order changed the report: %v\n%s\n%s", err, want, encoded)
-		}
+		checkGoldenReport(t, report, want)
+	}
+}
+
+func checkGoldenReport(t *testing.T, report compiler.Report, want []byte) {
+	t.Helper()
+	got, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(want) != string(got)+"\n" {
+		t.Fatalf("compile report differs from the golden fixture\nwant:\n%s\ngot:\n%s", want, got)
 	}
 }
 
@@ -125,6 +134,49 @@ spec:
 	manifest := writeManifest(t, directory, []string{"edge.yaml"})
 	report, err := app.New("test").Compile(context.Background(), manifest, compiler.Options{})
 	checkDiagnostic(t, report, err, compiler.CodeUnsupportedCapability, "/resources/Device//edge/interfaces/uplink")
+}
+
+func TestCompileRejectsInvalidReferences(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		source string
+		path   string
+	}{
+		{
+			name: "missing site",
+			source: `apiVersion: netstate.io/v1alpha1
+kind: Device
+metadata: {name: other}
+spec: {driver: example.mock, site: {name: missing}}`,
+			path: "/devices",
+		},
+		{
+			name: "missing link endpoint",
+			source: `apiVersion: netstate.io/v1alpha1
+kind: Link
+metadata: {name: edge-link}
+spec:
+  endpoints:
+    - {device: {name: edge}, interface: uplink}
+    - {device: {name: missing}, interface: uplink}`,
+			path: "/links",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			directory := t.TempDir()
+			write(t, directory, "edge.yaml", `apiVersion: netstate.io/v1alpha1
+kind: Device
+metadata: {name: edge}
+spec: {driver: example.mock, interfaces: {uplink: Ethernet1}}`)
+			write(t, directory, "reference.yaml", test.source)
+			manifest := writeManifest(t, directory, []string{"edge.yaml", "reference.yaml"})
+			report, err := app.New("test").Compile(t.Context(), manifest, compiler.Options{})
+			checkDiagnostic(t, report, err, compiler.CodeInvalidIntent, test.path)
+			if !strings.Contains(report.Diagnostics[0].Message, "missing") {
+				t.Errorf("reference diagnostic does not identify the missing object: %+v", report.Diagnostics[0])
+			}
+		})
+	}
 }
 
 func TestCompileChecksCancellationBeforeLoading(t *testing.T) {

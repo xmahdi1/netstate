@@ -2,10 +2,12 @@ package intent
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -135,11 +137,47 @@ func TestLoadWorkspaceRejectsMultipleManifestDocuments(t *testing.T) {
 	}
 }
 
+func TestLoadWorkspaceResourceLimits(t *testing.T) {
+	t.Run("source count", func(t *testing.T) {
+		directory := t.TempDir()
+		manifest := writeManifestSources(t, directory, slices.Repeat([]string{"missing.json"}, maxSourceFiles+1))
+		assertLoadLimit(t, manifest, "/spec/sources", "spec.sources exceeds")
+	})
+	t.Run("total bytes", func(t *testing.T) {
+		directory := t.TempDir()
+		content := strings.Repeat(" ", maxFileBytes-len(deviceJSON)) + deviceJSON
+		writeIntentFile(t, directory, "device.json", content)
+		manifest := writeManifest(t, directory, "device.json")
+		if _, err := LoadWorkspace(manifest); err != nil {
+			t.Fatalf("source exactly at file limit was rejected: %v", err)
+		}
+		manifest = writeManifestSources(t, directory, slices.Repeat([]string{"device.json"}, maxWorkspaceBytes/maxFileBytes))
+		assertLoadLimit(t, manifest, "", "workspace exceeds")
+	})
+}
+
+func assertLoadLimit(t *testing.T, manifest, path, message string) {
+	t.Helper()
+	result, err := LoadWorkspace(manifest)
+	var input *InputError
+	if !errors.As(err, &input) || input.Path != path || !strings.Contains(err.Error(), message) {
+		t.Fatalf("got %v, want %q at %q", err, message, path)
+	}
+	if !reflect.DeepEqual(result, LoadedWorkspace{}) {
+		t.Fatal("load returned partial data")
+	}
+}
+
 func writeManifest(t *testing.T, directory, source string) string {
+	t.Helper()
+	return writeManifestSources(t, directory, []string{source})
+}
+
+func writeManifestSources(t *testing.T, directory string, sources []string) string {
 	t.Helper()
 	data, err := json.Marshal(Workspace{
 		Document: Document{APIVersion: V1Alpha1, Kind: WorkspaceKind, Metadata: Metadata{Name: "test-lab"}},
-		Spec:     &WorkspaceSpec{Sources: []string{source}},
+		Spec:     &WorkspaceSpec{Sources: sources},
 	})
 	if err != nil {
 		t.Fatal(err)
