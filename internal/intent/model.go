@@ -22,6 +22,7 @@ const (
 	SiteKind             Kind       = "Site"
 	LinkKind             Kind       = "Link"
 	InterfaceProfileKind Kind       = "InterfaceProfile"
+	InterfaceKind        Kind       = "Interface"
 	SegmentKind          Kind       = "Segment"
 	RoutingInstanceKind  Kind       = "RoutingInstance"
 	StaticRouteKind      Kind       = "StaticRoute"
@@ -44,8 +45,9 @@ type Workspace struct {
 }
 
 type WorkspaceSpec struct {
-	Sources  []string          `json:"sources"`
-	Defaults WorkspaceDefaults `json:"defaults,omitzero"`
+	Sources    []string                `json:"sources"`
+	Defaults   WorkspaceDefaults       `json:"defaults,omitzero"`
+	Management WorkspaceManagementSpec `json:"management,omitzero"`
 }
 
 type Device struct {

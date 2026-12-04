@@ -55,3 +55,22 @@ Omitting a field lets a lower-precedence value apply. An empty description is an
 - `StaticRoute.spec` requires `device`, a masked IPv4 `destination`, and `nextHop`, an `interface` alias, or both. The egress must have IPv4 intent in the same context. A next hop must be a nonlocal host on a directly connected subnet. Without an explicit interface, the longest matching connected prefix supplies egress. Equally specific matches on different interfaces require an explicit alias.
 
 IPv6 interface and static route data use typed address fields but fail validation in this version. Recursive gateway lookup, multipath routes, and switching modes beyond access and trunk are unsupported. Validation is offline and provides no evidence that a specific device can apply the intent.
+
+## Management boundaries
+
+`Workspace.spec.management` defaults to `mode: scoped` and `deletion: preserve`. `ownership` declares fields to manage, and `adopt` records a request to adopt fields from existing configuration. A request requires verified ownership evidence and approval before any ownership changes.
+
+```yaml
+management:
+  mode: scoped
+  ownership:
+    - device: {name: edge-a}
+      resource: {kind: Interface, name: uplink}
+      fields: [description, mtu]
+```
+
+`mode: authoritative` requires at least one entry in `boundaries`. Each entry names a device, resource kind, resource name, and individual fields. Use `resource.scope` for scoped segments and routes. For an interface, use the device's scope and its interface alias. A boundary can name an omitted segment or route. An omitted or unobserved resource by itself grants no removal permission.
+
+The supported field names are `adminState`, `description`, `ipv4`, `mtu`, and `switching` for `Interface`, `vlanId` for `Segment`, and `destination`, `nextHop`, `egress`, and `routingContext` for `StaticRoute`. Unknown fields, wildcards, and overlapping declarations for the same device, resource, and field are errors.
+
+`deletion: explicit` records a policy that permits separately requested removals. `deletion: prune` records opt-in to future pruning of eligible fields. These policies record intent only. Removal planning still requires complete observations, scope checks, and approval.
