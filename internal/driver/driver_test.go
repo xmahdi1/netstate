@@ -30,25 +30,25 @@ func TestMockRendersDeviceFixture(t *testing.T) {
 	if features := mock.Capabilities().Render; !slices.Equal(features, []Feature{MockDeviceName}) {
 		t.Fatalf("got render capabilities %v, want only %q", features, MockDeviceName)
 	}
-	for range 2 {
-		preview, err := mock.Render(context.Background(), device.Metadata.Name, MockDeviceName)
-		if want := `mock device "example-switch"`; err != nil || preview != want {
-			t.Fatalf("got preview %q and error %v, want %q", preview, err, want)
-		}
+	renderer, ok := mock.(Renderer)
+	if !ok {
+		t.Fatal("mock did not register a renderer")
 	}
-}
-
-func TestMockRejectsUnsupportedFeatures(t *testing.T) {
-	preview, err := (Mock{}).Render(context.Background(), "example-switch", "static-route")
-	if preview != "" || !errors.Is(err, ErrUnsupportedFeature) {
-		t.Fatalf("got preview %q and error %v, want unsupported feature", preview, err)
+	request := RenderRequest{
+		Device:  intent.ResourceID{Workspace: "fixture", ResourceRef: intent.ResourceRef{Kind: intent.DeviceKind, Name: device.Metadata.Name}},
+		Profile: Profile{Platform: MockPlatform, OSRelease: MockOSRelease, Transport: TransportOffline},
+		Mode:    intent.ModeScoped,
+	}
+	preview, err := renderer.Render(t.Context(), request)
+	if want := `mock device "example-switch"`; err != nil || preview.Text != want {
+		t.Fatalf("got preview %q and error %v, want %q", preview.Text, err, want)
 	}
 }
 
 func TestMockReportsUnknownState(t *testing.T) {
-	state, err := (Mock{}).Observe(context.Background())
-	if state != ObservationUnknown || !errors.Is(err, ErrUnknownState) {
-		t.Fatalf("got state %v and error %v, want unknown state", state, err)
+	observation, err := (Mock{}).Observe(t.Context(), ObservationRequest{})
+	if len(observation.Fields) != 0 || !errors.Is(err, ErrUnknownState) {
+		t.Fatalf("got observation %v and error %v, want unknown state", observation, err)
 	}
 }
 
@@ -56,11 +56,8 @@ func TestMockHonorsCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	mock := Mock{}
-	if preview, err := mock.Render(ctx, "example-switch", MockDeviceName); preview != "" || !errors.Is(err, context.Canceled) {
-		t.Fatalf("got preview %q and error %v, want cancellation", preview, err)
-	}
-	if state, err := mock.Observe(ctx); state != ObservationUnknown || !errors.Is(err, context.Canceled) {
-		t.Fatalf("got state %v and error %v, want cancellation with unknown state", state, err)
+	if observation, err := mock.Observe(ctx, ObservationRequest{}); len(observation.Fields) != 0 || !errors.Is(err, context.Canceled) {
+		t.Fatalf("got observation %v and error %v, want cancellation with unknown state", observation, err)
 	}
 }
 

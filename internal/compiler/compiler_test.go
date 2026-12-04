@@ -136,6 +136,89 @@ spec:
 	checkDiagnostic(t, report, err, compiler.CodeUnsupportedCapability, "/resources/Device//edge/interfaces/uplink")
 }
 
+func TestCompilePassesOnlyTheTargetsTypedIntent(t *testing.T) {
+	directory := t.TempDir()
+	write(t, directory, "edge.yaml", `apiVersion: netstate.io/v1alpha1
+kind: Device
+metadata: {name: edge}
+spec:
+  driver: fixture.render
+  interfaces: {uplink: Ethernet1}
+---
+apiVersion: netstate.io/v1alpha1
+kind: Segment
+metadata: {name: users}
+spec:
+  l2: {vlanId: 100}
+---
+apiVersion: netstate.io/v1alpha1
+kind: InterfaceProfile
+metadata: {name: uplinks}
+spec:
+  adminState: up
+  switching: {mode: access, accessSegment: {name: users}}
+  targets: [{device: {name: edge}, interface: uplink}]
+`)
+	write(t, directory, "other.yaml", deviceDocument("other", "fixture.render"))
+	manifest := writeManifest(t, directory, []string{"other.yaml", "edge.yaml"})
+	implementation := &recordingRenderer{}
+	registry, err := driver.NewRegistry(driver.Mock{}, implementation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := compiler.Compile(t.Context(), registry, manifest, compiler.Options{})
+	if report.Output == nil || len(report.Output.Previews) != 2 || len(implementation.requests) != 2 {
+		t.Fatalf("unexpected report: %+v", report)
+	}
+	edge, other := implementation.requests[0], implementation.requests[1]
+	if edge.Device.Name != "edge" || len(edge.Intent.Interfaces) != 1 || len(edge.Intent.Segments) != 1 {
+		t.Fatalf("unexpected edge request: %+v", edge)
+	}
+	uplink, segment := edge.Intent.Interfaces[0], edge.Intent.Segments[0]
+	if uplink.Target.Interface.Native != "Ethernet1" || uplink.AdminState != intent.AdminUp ||
+		uplink.Switching == nil || uplink.Switching.AccessSegment == nil || *uplink.Switching.AccessSegment != segment.ID ||
+		segment.VLANID != 100 || !slices.Equal(segment.Members, []intent.ResourceID{edge.Device}) {
+		t.Fatalf("unexpected interface or VLAN: %+v, %+v", uplink, segment)
+	}
+	if other.Device.Name != "other" || len(other.Intent.Interfaces) != 0 || len(other.Intent.Segments) != 0 {
+		t.Fatalf("unexpected other request: %+v", other)
+	}
+	if preview := report.Output.Previews[0]; preview.Text != "fixture edge" || preview.Profile.Platform != "fixture" {
+		t.Fatalf("unexpected preview: %+v", preview)
+	}
+}
+
+type recordingRenderer struct {
+	requests []driver.RenderRequest
+}
+
+func (*recordingRenderer) ID() intent.DriverRef { return "fixture.render" }
+
+func (*recordingRenderer) Capabilities() driver.Capabilities {
+	entries := make([]driver.Capability, 0, 2)
+	for _, feature := range []driver.Feature{driver.FeatureInterface, driver.FeatureVLAN} {
+		entries = append(entries, driver.Capability{
+			CapabilityRequest: driver.CapabilityRequest{
+				Platform: "fixture", OSRelease: "fixture-v1", Transport: driver.TransportOffline,
+				Feature: feature, Operation: driver.OperationRender, Mode: intent.ModeScoped,
+			},
+			Evidence: driver.EvidenceFixture, EvidenceRef: "TestCompilePassesOnlyTheTargetsTypedIntent",
+		})
+	}
+	return driver.Capabilities{Entries: entries}
+}
+
+func (renderer *recordingRenderer) Render(ctx context.Context, request driver.RenderRequest) (driver.NativePreview, error) {
+	if err := ctx.Err(); err != nil {
+		return driver.NativePreview{}, err
+	}
+	if err := renderer.Capabilities().RequireRender(request); err != nil {
+		return driver.NativePreview{}, err
+	}
+	renderer.requests = append(renderer.requests, request)
+	return driver.NativePreview{Text: "fixture " + string(request.Device.Name)}, nil
+}
+
 func TestCompileRejectsInvalidReferences(t *testing.T) {
 	for _, test := range []struct {
 		name   string

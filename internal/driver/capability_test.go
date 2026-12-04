@@ -65,6 +65,36 @@ func TestCapabilityRequiresMatchingEvidence(t *testing.T) {
 	}
 }
 
+type capabilityDriver struct {
+	Mock
+	entries []Capability
+}
+
+func (driver capabilityDriver) Capabilities() Capabilities {
+	return Capabilities{Entries: driver.entries}
+}
+
+func TestRegistryRejectsInvalidCapabilityDeclarations(t *testing.T) {
+	entry := (Mock{}).Capabilities().Entries[0]
+	withoutEvidence := entry
+	withoutEvidence.EvidenceRef = ""
+	for _, test := range []struct {
+		name    string
+		entries []Capability
+		want    ErrorCode
+	}{
+		{"duplicate", []Capability{entry, entry}, ErrAmbiguousCapability},
+		{"unverified", []Capability{withoutEvidence}, ErrUnverifiedCapability},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := NewRegistry(capabilityDriver{entries: test.entries})
+			if !errors.Is(err, test.want) {
+				t.Fatalf("got %v, want %v", err, test.want)
+			}
+		})
+	}
+}
+
 type extensionSchemaDriver struct {
 	Mock
 	schemas []intent.ExtensionSchema

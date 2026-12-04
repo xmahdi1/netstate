@@ -1,12 +1,18 @@
 # Drivers
 
-The internal driver contract covers capability declarations and offline rendering. The registry looks up explicitly registered drivers by the same name used in device documents and rejects duplicate registrations.
+Built-in drivers register explicitly under the names used in device documents. Every driver declares its capabilities. The registry rejects duplicate driver IDs and capability declarations, missing evidence, and operations without a corresponding implementation.
 
 Capability checks require exactly one declaration matching the platform, OS release, feature, transport, operation, and management mode. Each declaration needs an evidence reference. Fixture evidence permits offline rendering. Live operations require lab evidence and a live transport.
+
+`Renderer` receives the canonical configuration for one device and returns a deterministic offline preview. It checks the exact target profile and refuses unsupported intent. A preview is for review and carries no authority to make changes.
+
+`Observer`, `Planner`, `Executor`, `Verifier`, and `Recoverer` are optional contracts. Observations distinguish unknown values from confirmed absence. Planners translate semantic changes into structured operations without connecting to devices. Execution and recovery require separate capabilities and approved operations. If a write may have happened, the result must report uncertainty so the engine can reconcile before trying again.
 
 `example.mock` renders a synthetic device-name preview for platform `mock`, release `fixture-v1`, transport `offline`, and scoped mode. It reports unknown device state. NetState currently has no live device drivers.
 
 Drivers may register a typed extension schema under their own versioned namespace. The loader keeps extension settings separate from canonical workspace, management, and interface fields. See [Intent documents](intent.md) for the document format.
+
+Use `conformance.CheckRender` with expected native output and an unsupported request to exercise a driver through the registry. Run it for each supported feature and profile, including invalid or unsupported combinations of fields. Live operations also require protocol and isolated device tests. The Go contracts are internal while the first platform drivers exercise them.
 
 ## Management transport
 

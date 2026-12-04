@@ -58,31 +58,73 @@ type renderRequirement struct {
 	path    string
 }
 
-func renderRequirements(desired intent.CanonicalWorkspace) map[intent.ResourceID][]renderRequirement {
-	requirements := make(map[intent.ResourceID][]renderRequirement)
+type renderInput struct {
+	intent       driver.DeviceIntent
+	requirements []renderRequirement
+}
+
+func renderInputs(desired intent.CanonicalWorkspace) map[intent.ResourceID]*renderInput {
+	inputs := make(map[intent.ResourceID]*renderInput)
+	referencedSegments := make(map[intent.ResourceID]map[intent.ResourceID]struct{})
+	forDevice := func(device intent.ResourceID) *renderInput {
+		if inputs[device] == nil {
+			inputs[device] = &renderInput{}
+		}
+		return inputs[device]
+	}
 	for _, entry := range desired.Interfaces {
 		if entry.AdminState == "" && entry.Description == nil && entry.MTU == 0 && entry.Switching == nil && entry.IPv4 == nil {
 			continue
 		}
 		device := entry.Target.Device
 		path := resourcePath(device) + "/interfaces/" + string(entry.Target.Interface.Name)
-		requirements[device] = append(requirements[device], renderRequirement{"interface", path})
+		target := forDevice(device)
+		target.intent.Interfaces = append(target.intent.Interfaces, entry)
+		target.requirements = append(target.requirements, renderRequirement{driver.FeatureInterface, path})
+		if switching := entry.Switching; switching != nil {
+			segments := switching.AllowedSegments
+			if switching.AccessSegment != nil {
+				segments = []intent.ResourceID{*switching.AccessSegment}
+			}
+			for _, segment := range segments {
+				if referencedSegments[segment] == nil {
+					referencedSegments[segment] = make(map[intent.ResourceID]struct{})
+				}
+				referencedSegments[segment][device] = struct{}{}
+			}
+		}
 	}
 	for _, segment := range desired.Segments {
+		addSegment := func(device intent.ResourceID) {
+			target := forDevice(device)
+			local := segment
+			local.Members = []intent.ResourceID{device}
+			target.intent.Segments = append(target.intent.Segments, local)
+			target.requirements = append(target.requirements, renderRequirement{driver.FeatureVLAN, resourcePath(segment.ID)})
+		}
 		for _, device := range segment.Members {
-			requirements[device] = append(requirements[device], renderRequirement{"segment.vlan", resourcePath(segment.ID)})
+			addSegment(device)
+		}
+		if len(segment.Members) == 0 {
+			for device := range referencedSegments[segment.ID] {
+				addSegment(device)
+			}
 		}
 	}
 	for _, instance := range desired.RoutingInstances {
-		requirements[instance.Device] = append(requirements[instance.Device], renderRequirement{"routing-instance", resourcePath(instance.ID)})
+		target := forDevice(instance.Device)
+		target.intent.RoutingInstances = append(target.intent.RoutingInstances, instance)
+		target.requirements = append(target.requirements, renderRequirement{driver.FeatureRouting, resourcePath(instance.ID)})
 	}
 	for _, route := range desired.StaticRoutes {
-		device := route.Egress.Device
-		requirements[device] = append(requirements[device], renderRequirement{"static-route", resourcePath(route.ID)})
+		target := forDevice(route.Egress.Device)
+		target.intent.StaticRoutes = append(target.intent.StaticRoutes, route)
+		target.requirements = append(target.requirements, renderRequirement{driver.FeatureStaticRoute, resourcePath(route.ID)})
 	}
 	for _, extension := range desired.Extensions {
-		feature := driver.Feature("extension:" + extension.Namespace)
-		requirements[extension.Device] = append(requirements[extension.Device], renderRequirement{feature, resourcePath(extension.ID)})
+		target := forDevice(extension.Device)
+		target.intent.Extensions = append(target.intent.Extensions, extension)
+		target.requirements = append(target.requirements, renderRequirement{driver.ExtensionFeature(extension.Namespace), resourcePath(extension.ID)})
 	}
-	return requirements
+	return inputs
 }

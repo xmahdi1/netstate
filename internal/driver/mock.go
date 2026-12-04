@@ -9,14 +9,10 @@ import (
 
 const (
 	MockID         intent.DriverRef = "example.mock"
-	MockDeviceName Feature          = FeatureDeviceName
+	MockDeviceName Feature          = "mock.device-name"
 	MockPlatform   Platform         = "mock"
 	MockOSRelease  OSRelease        = "fixture-v1"
 )
-
-type ObservationState = intent.ObservationState
-
-const ObservationUnknown = intent.ObservationUnknown
 
 // Mock produces synthetic previews and has no access to device state.
 type Mock struct{}
@@ -52,20 +48,20 @@ func mockRenderRequest(feature Feature) CapabilityRequest {
 		Operation: OperationRender, Mode: intent.ModeScoped}
 }
 
-func (mock Mock) Render(ctx context.Context, device intent.Name, feature Feature) (string, error) {
+func (mock Mock) Render(ctx context.Context, request RenderRequest) (NativePreview, error) {
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return NativePreview{}, err
 	}
-	if err := mock.Capabilities().Require(mockRenderRequest(feature)); err != nil {
-		return "", err
+	if err := mock.Capabilities().RequireRender(request); err != nil {
+		return NativePreview{}, err
 	}
-	return fmt.Sprintf("mock device %q", device), nil
+	return NativePreview{Text: fmt.Sprintf("mock device %q", request.Device.Name)}, nil
 }
 
 // Observe reports that no device state is available in the offline mock.
-func (Mock) Observe(ctx context.Context) (ObservationState, error) {
+func (Mock) Observe(ctx context.Context, _ ObservationRequest) (Observation, error) {
 	if err := ctx.Err(); err != nil {
-		return ObservationUnknown, err
+		return Observation{}, err
 	}
-	return ObservationUnknown, ErrUnknownState
+	return Observation{}, ErrUnknownState
 }
