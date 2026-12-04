@@ -28,6 +28,7 @@ type CanonicalWorkspace struct {
 	Segments         []CanonicalSegment         `json:"segments,omitempty"`
 	RoutingInstances []CanonicalRoutingInstance `json:"routingInstances,omitempty"`
 	StaticRoutes     []CanonicalStaticRoute     `json:"staticRoutes,omitempty"`
+	Management       CanonicalManagement        `json:"management"`
 }
 
 type CanonicalDevice struct {
@@ -107,6 +108,10 @@ func LoadCanonicalWorkspace(filename string) (CanonicalWorkspace, error) {
 	if err != nil {
 		return CanonicalWorkspace{}, fmt.Errorf("%s: %w", filename, err)
 	}
+	management, err := canonicalManagement(workspaceName, loaded.Workspace.Spec.Management, knownDevices, knownSegments, routes)
+	if err != nil {
+		return CanonicalWorkspace{}, fmt.Errorf("%s: spec.management: %w", filename, err)
+	}
 	return CanonicalWorkspace{
 		APIVersion:       loaded.Workspace.APIVersion,
 		ID:               documentID(workspaceName, loaded.Workspace.Document),
@@ -117,6 +122,7 @@ func LoadCanonicalWorkspace(filename string) (CanonicalWorkspace, error) {
 		Segments:         segments,
 		RoutingInstances: instances,
 		StaticRoutes:     routes,
+		Management:       management,
 	}, nil
 }
 
