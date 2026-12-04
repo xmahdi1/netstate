@@ -1,11 +1,13 @@
 package intent
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 )
 
@@ -17,8 +19,11 @@ const (
 )
 
 type InterfaceSettings struct {
-	AdminState  optionalString[AdminState] `json:"adminState,omitzero"`
-	Description optionalString[string]     `json:"description,omitzero"`
+	AdminState  optionalValue[AdminState]    `json:"adminState,omitzero"`
+	Description optionalValue[string]        `json:"description,omitzero"`
+	MTU         optionalValue[uint16]        `json:"mtu,omitzero"`
+	Switching   optionalValue[SwitchingSpec] `json:"switching,omitzero"`
+	IPv4        optionalValue[IPv4Spec]      `json:"ipv4,omitzero"`
 }
 
 type WorkspaceDefaults struct {
@@ -43,36 +48,39 @@ type ProfileTarget struct {
 }
 
 type CanonicalInterface struct {
-	Target      CanonicalEndpoint `json:"target"`
-	AdminState  AdminState        `json:"adminState,omitempty"`
-	Description *string           `json:"description,omitempty"`
+	Target      CanonicalEndpoint   `json:"target"`
+	AdminState  AdminState          `json:"adminState,omitempty"`
+	Description *string             `json:"description,omitempty"`
+	MTU         uint16              `json:"mtu,omitempty"`
+	Switching   *CanonicalSwitching `json:"switching,omitempty"`
+	IPv4        *CanonicalIPv4      `json:"ipv4,omitempty"`
 }
 
-type optionalString[T ~string] struct {
+type optionalValue[T any] struct {
 	value T
 	set   bool
 }
 
-func (field optionalString[T]) IsZero() bool {
+func (field optionalValue[T]) IsZero() bool {
 	return !field.set
 }
 
-func (field optionalString[T]) MarshalJSON() ([]byte, error) {
+func (field optionalValue[T]) MarshalJSON() ([]byte, error) {
 	return json.Marshal(field.value)
 }
 
-func (field *optionalString[T]) UnmarshalJSON(data []byte) error {
-	if len(data) == 0 || data[0] != '"' {
-		return errors.New("expected a string value")
+func (field *optionalValue[T]) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(data, []byte("null")) {
+		return errors.New("explicit null is not supported")
 	}
-	if err := json.Unmarshal(data, &field.value); err != nil {
+	if err := json.Unmarshal(data, &field.value, json.RejectUnknownMembers(true)); err != nil {
 		return err
 	}
 	field.set = true
 	return nil
 }
 
-type settingAssignment[T ~string] struct {
+type settingAssignment[T any] struct {
 	value  T
 	origin string
 }
@@ -85,7 +93,7 @@ func (field *settingAssignment[T]) merge(incoming settingAssignment[T], name str
 		*field = incoming
 		return nil
 	}
-	if field.value != incoming.value {
+	if !reflect.DeepEqual(field.value, incoming.value) {
 		return fmt.Errorf("conflicting %s assignments from %s and %s", name, field.origin, incoming.origin)
 	}
 	return nil
@@ -94,6 +102,9 @@ func (field *settingAssignment[T]) merge(incoming settingAssignment[T], name str
 type interfaceAssignments struct {
 	adminState  settingAssignment[AdminState]
 	description settingAssignment[string]
+	mtu         settingAssignment[uint16]
+	switching   settingAssignment[SwitchingSpec]
+	ipv4        settingAssignment[IPv4Spec]
 }
 
 func (settings InterfaceSettings) assignments(origin string) (interfaceAssignments, error) {
@@ -108,6 +119,26 @@ func (settings InterfaceSettings) assignments(origin string) (interfaceAssignmen
 	if settings.Description.set {
 		result.description = settingAssignment[string]{value: settings.Description.value, origin: origin}
 	}
+	if settings.MTU.set {
+		if settings.MTU.value < 68 {
+			return interfaceAssignments{}, fmt.Errorf("%s: mtu must be between 68 and 65535", origin)
+		}
+		result.mtu = settingAssignment[uint16]{value: settings.MTU.value, origin: origin}
+	}
+	if settings.Switching.set {
+		value, err := normalizeSwitching(settings.Switching.value)
+		if err != nil {
+			return interfaceAssignments{}, fmt.Errorf("%s: %w", origin, err)
+		}
+		result.switching = settingAssignment[SwitchingSpec]{value: value, origin: origin}
+	}
+	if settings.IPv4.set {
+		value, err := normalizeIPv4(settings.IPv4.value)
+		if err != nil {
+			return interfaceAssignments{}, fmt.Errorf("%s: %w", origin, err)
+		}
+		result.ipv4 = settingAssignment[IPv4Spec]{value: value, origin: origin}
+	}
 	return result, nil
 }
 
@@ -115,7 +146,16 @@ func (assignments *interfaceAssignments) merge(incoming interfaceAssignments) er
 	if err := assignments.adminState.merge(incoming.adminState, "adminState"); err != nil {
 		return err
 	}
-	return assignments.description.merge(incoming.description, "description")
+	if err := assignments.description.merge(incoming.description, "description"); err != nil {
+		return err
+	}
+	if err := assignments.mtu.merge(incoming.mtu, "mtu"); err != nil {
+		return err
+	}
+	if err := assignments.switching.merge(incoming.switching, "switching"); err != nil {
+		return err
+	}
+	return assignments.ipv4.merge(incoming.ipv4, "ipv4")
 }
 
 func (assignments *interfaceAssignments) override(incoming interfaceAssignments) {
@@ -124,6 +164,15 @@ func (assignments *interfaceAssignments) override(incoming interfaceAssignments)
 	}
 	if incoming.description.origin != "" {
 		assignments.description = incoming.description
+	}
+	if incoming.mtu.origin != "" {
+		assignments.mtu = incoming.mtu
+	}
+	if incoming.switching.origin != "" {
+		assignments.switching = incoming.switching
+	}
+	if incoming.ipv4.origin != "" {
+		assignments.ipv4 = incoming.ipv4
 	}
 }
 
@@ -176,7 +225,7 @@ type targetAssignments struct {
 	explicit interfaceAssignments
 }
 
-func composeInterfaces(filename string, workspace Name, defaults InterfaceSettings, profiles []InterfaceProfile, devices map[ResourceID]Device) ([]CanonicalInterface, error) {
+func composeInterfaces(filename string, workspace Name, defaults InterfaceSettings, profiles []InterfaceProfile, devices map[ResourceID]Device, network networkResources) ([]CanonicalInterface, error) {
 	workspaceDefaults, err := defaults.assignments(filename + " (workspace defaults)")
 	if err != nil {
 		return nil, err
@@ -222,18 +271,23 @@ func composeInterfaces(filename string, workspace Name, defaults InterfaceSettin
 		}
 	}
 	result := make([]CanonicalInterface, 0, len(byTarget))
-	for target, values := range byTarget {
+	for _, target := range slices.SortedFunc(maps.Keys(byTarget), compareEndpoints) {
+		values := byTarget[target]
 		settings := workspaceDefaults
 		settings.override(values.defaults)
 		settings.override(values.explicit)
-		entry := CanonicalInterface{Target: target, AdminState: settings.adminState.value}
+		entry := CanonicalInterface{Target: target, AdminState: settings.adminState.value, MTU: settings.mtu.value}
 		if settings.description.origin != "" {
 			entry.Description = &settings.description.value
 		}
+		if err := network.resolveInterfaceSettings(&entry, settings); err != nil {
+			return nil, fmt.Errorf("device %q interface %q: %w", target.Device.Name, target.Interface.Name, err)
+		}
 		result = append(result, entry)
 	}
-	slices.SortFunc(result, func(a, b CanonicalInterface) int {
-		return cmp.Or(compareScopeAndName(a.Target.Device, b.Target.Device), cmp.Compare(a.Target.Interface.Name, b.Target.Interface.Name))
-	})
 	return result, nil
+}
+
+func compareEndpoints(a, b CanonicalEndpoint) int {
+	return cmp.Or(compareScopeAndName(a.Device, b.Device), cmp.Compare(a.Interface.Name, b.Interface.Name))
 }

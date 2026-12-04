@@ -154,17 +154,24 @@ func canonicalLinks(workspace Name, links []Link, devices map[ResourceID]Device)
 }
 
 func resolveEndpoint(workspace Name, endpoint LinkEndpoint, devices map[ResourceID]Device) (CanonicalEndpoint, error) {
-	id, err := endpoint.Device.resourceID(workspace, DeviceKind)
+	id, err := resolveDevice(workspace, endpoint.Device, devices)
 	if err != nil {
 		return CanonicalEndpoint{}, err
 	}
-	device, exists := devices[id]
-	if !exists {
-		return CanonicalEndpoint{}, fmt.Errorf("unknown device %q in scope %q", id.Name, id.Scope)
-	}
-	native, exists := device.Spec.Interfaces[endpoint.Interface]
+	native, exists := devices[id].Spec.Interfaces[endpoint.Interface]
 	if !exists {
 		return CanonicalEndpoint{}, fmt.Errorf("unknown interface %q on device %q", endpoint.Interface, id.Name)
 	}
 	return CanonicalEndpoint{Device: id, Interface: InterfaceBinding{Name: endpoint.Interface, Native: native}}, nil
+}
+
+func resolveDevice(workspace Name, reference NamedReference, devices map[ResourceID]Device) (ResourceID, error) {
+	id, err := reference.resourceID(workspace, DeviceKind)
+	if err != nil {
+		return ResourceID{}, err
+	}
+	if _, exists := devices[id]; !exists {
+		return ResourceID{}, fmt.Errorf("unknown device %q in scope %q", id.Name, id.Scope)
+	}
+	return id, nil
 }

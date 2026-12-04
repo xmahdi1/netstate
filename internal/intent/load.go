@@ -22,6 +22,9 @@ type LoadedWorkspace struct {
 	Sites     []Site
 	Links     []Link
 	profiles  []InterfaceProfile
+	segments  []networkDocument[SegmentSpec]
+	instances []networkDocument[RoutingInstanceSpec]
+	routes    []networkDocument[StaticRouteSpec]
 }
 
 // LoadWorkspace reads a manifest and its listed source documents in file order.
@@ -116,9 +119,30 @@ func (workspace *LoadedWorkspace) addSourceDocument(data []byte, path string, li
 		}
 		profile.source = fmt.Sprintf("%s:%d", path, line)
 		workspace.profiles = append(workspace.profiles, profile)
+	case SegmentKind:
+		return addNetworkDocument(data, header.Kind, &workspace.segments)
+	case RoutingInstanceKind:
+		return addNetworkDocument(data, header.Kind, &workspace.instances)
+	case StaticRouteKind:
+		return addNetworkDocument(data, header.Kind, &workspace.routes)
 	default:
-		return errors.New("kind must be Device, Site, Link, or InterfaceProfile in a workspace source")
+		return fmt.Errorf("unsupported workspace source kind %q", header.Kind)
 	}
+	return nil
+}
+
+func addNetworkDocument[T any](data []byte, kind Kind, documents *[]networkDocument[T]) error {
+	var document networkDocument[T]
+	if err := decodeVersioned(data, &document); err != nil {
+		return err
+	}
+	if err := document.Document.validate(kind); err != nil {
+		return err
+	}
+	if document.Spec == nil {
+		return errors.New("spec is required")
+	}
+	*documents = append(*documents, document)
 	return nil
 }
 

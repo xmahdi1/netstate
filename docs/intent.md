@@ -4,7 +4,7 @@ NetState's intent model uses `netstate.io/v1alpha1`. A `Workspace` names a colle
 
 The [workspace](../internal/intent/testdata/workspace.json) and [device](../internal/intent/testdata/device.json) fixtures use a fictional driver. The Go types and validation in [`internal/intent`](../internal/intent/model.go) define this early document format. The format is experimental.
 
-The internal loader accepts a single `Workspace` manifest in `.yaml`, `.yml`, or `.json` format. `spec.sources` lists files containing `Device`, `Site`, `Link`, or `InterfaceProfile` documents. Each YAML source can contain several documents separated by `---`. Each JSON source contains one document.
+The internal loader accepts a single `Workspace` manifest in `.yaml`, `.yml`, or `.json` format. `spec.sources` lists files containing `Device`, `Site`, `Link`, `InterfaceProfile`, `Segment`, `RoutingInstance`, or `StaticRoute` documents. Each YAML source can contain several documents separated by `---`. Each JSON source contains one document.
 
 Source paths are relative to the manifest directory and use forward slashes. The loader rejects URLs, parent-directory traversal, and symlinks that escape that directory. Files are limited to 1 MiB each, with up to 128 source files and 16 MiB per workspace. Documents may nest up to 32 levels. Field names are case-sensitive. Duplicate fields, unknown fields, unsupported versions, YAML aliases and anchors, and custom YAML tags are errors.
 
@@ -27,7 +27,7 @@ An omitted management address leaves that address unmanaged. Observation state i
 
 ## Interface profiles
 
-Profiles apply `adminState` (`up` or `down`) and `description` to explicitly listed device interfaces. Each target uses a device reference and an interface alias, just as a link endpoint does. `spec.extends` can list parent profiles by name and optional scope. It inherits settings but leaves each profile's target list independent.
+Profiles apply `adminState` (`up` or `down`), `description`, `mtu`, `switching`, and `ipv4` to explicitly listed device interfaces. Each target uses a device reference and an interface alias, just as a link endpoint does. `spec.extends` can list parent profiles by name and optional scope. It inherits settings but leaves each profile's target list independent.
 
 ```yaml
 apiVersion: netstate.io/v1alpha1
@@ -43,4 +43,15 @@ spec:
 
 For each target, `Workspace.spec.defaults.interfaces` supplies the lowest-precedence values. Profile settings take precedence over workspace defaults, and explicit target fields take precedence over profile settings. A profile's own settings take precedence over its inherited settings. Equal assignments at the same level combine. Different values at the same level fail with both source locations, regardless of file order. Missing parents and inheritance cycles are errors.
 
-Omitting a field lets a lower-precedence value apply. An empty description is an explicit value. `null` is rejected for both fields. Workspace defaults only apply to interfaces listed as profile targets.
+Omitting a field lets a lower-precedence value apply. An empty description is an explicit value. `null` is rejected for interface settings. Workspace defaults only apply to interfaces listed as profile targets. A `switching` or `ipv4` block replaces the whole lower-precedence block of the same kind.
+
+## Switching and routing
+
+- `Segment.spec.l2.vlanId` is an integer from 1 through 4094. VLAN IDs must be unique within a scope. A device can use the same segment on multiple ports, and each VLAN ID on a device must refer to the same segment. If a segment lists device references in `spec.members`, only those devices can use it. [VLAN ID definition](https://www.rfc-editor.org/rfc/rfc4363.html)
+- `switching.mode: access` requires `accessSegment`. `switching.mode: trunk` requires `allowedSegments` and either `taggedOnly: true` or a `nativeSegment` included in the allowed list. Use a scoped name reference for each segment. Effective interface settings cannot contain both `switching` and `ipv4`.
+- `mtu` is an integer from 68 through 65535. Device-specific MTU limits require driver capability checks. [IPv4 specification](https://www.rfc-editor.org/info/rfc791/)
+- `ipv4.addresses` lists host addresses with prefix lengths. The loader rejects duplicate addresses on a device within one routing context. Both addresses of a `/31` may be used for a point-to-point link. [IPv4 point-to-point prefixes](https://www.rfc-editor.org/info/rfc3021/)
+- `RoutingInstance.spec.device` identifies the device that owns a named routing context. An interface or route can select it with `routingContext`. Omitting the context selects the device's default routing table.
+- `StaticRoute.spec` requires `device`, a masked IPv4 `destination`, and `nextHop`, an `interface` alias, or both. The egress must have IPv4 intent in the same context. A next hop must be a nonlocal host on a directly connected subnet. Without an explicit interface, the longest matching connected prefix supplies egress. Equally specific matches on different interfaces require an explicit alias.
+
+IPv6 interface and static route data use typed address fields but fail validation in this version. Recursive gateway lookup, multipath routes, and switching modes beyond access and trunk are unsupported. Validation is offline and provides no evidence that a specific device can apply the intent.

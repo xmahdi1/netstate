@@ -135,7 +135,7 @@ func TestInterfaceProfileRejectsInvalidComposition(t *testing.T) {
 		{"missing parent", profileChild, `unknown parent profile "base"`},
 		{"missing target", strings.Replace(profileTarget, "name: edge-b", "name: missing", 1), `unknown device "missing"`},
 		{"bad value", strings.Replace(profileBase, "adminState: up", "adminState: unknown", 1), "adminState must be up or down"},
-		{"null", strings.Replace(profileBase, "description: inherited", "description: null", 1), "expected a string value"},
+		{"null", strings.Replace(profileBase, "description: inherited", "description: null", 1), "explicit null is not supported"},
 		{"duplicate", profileBase + "---\n" + profileBase, `duplicate profile "base"`},
 		{"conflicting parents", profileBase + "---\n" + secondParent + "---\n" + strings.Replace(profileChild, "extends: [{name: base}]", "extends: [{name: base}, {name: other}]", 1), "conflicting adminState assignments"},
 	}
