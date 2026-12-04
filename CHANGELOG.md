@@ -18,3 +18,4 @@
 - Added exact capability checks and versioned, typed driver extension settings.
 - Added offline compilation with deterministic previews, source locations, and structured diagnostics.
 - Added offline workspace initialization, validation, preview generation, and JSON Schema commands.
+- Added an isolated Linux and FRRouting lab with independent routing, VLAN isolation, management and recovery probes.

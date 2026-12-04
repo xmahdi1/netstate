@@ -1,0 +1,52 @@
+# Linux and FRRouting lab
+
+This lab checks Linux VLAN isolation and IPv4 forwarding through two FRRouting routers. All links are created between disposable Linux network namespaces. The lab runs without the NetState binary or device credentials.
+
+## Prerequisites
+
+Use a disposable Linux host or VM with root access and support for network namespaces, veth pairs, Linux bridges and VLAN tagging. Install FRRouting, iproute2, iputils-ping, procps and util-linux. The lab was verified on Ubuntu 26.04, x86-64, with the Ubuntu FRRouting package `10.5.1-1ubuntu4.1`. Record the versions you run with.
+
+~~~sh
+uname -r
+dpkg-query -W frr iproute2 iputils-ping procps util-linux
+sudo ./labs/open/run.sh test
+~~~
+
+Installation packages are available from the [Ubuntu package archive](https://packages.ubuntu.com/en/resolute/frr). Running the lab with dependencies present requires no external network.
+
+## Topology
+
+~~~text
+client-a (access VLAN 10) ──┐
+                           switch ── tagged VLAN 10 ── router-a ── router-b ── client-b
+guest    (access VLAN 20) ──┘                               │           │
+                                                           └─ operator ─┘
+~~~
+
+| Network | Endpoints |
+|---|---|
+| Client A LAN | `192.0.2.0/24`, gateway `192.0.2.1`, client `192.0.2.10` |
+| Guest control | `192.0.2.20/24`, initially on VLAN 20 without a path to the gateway |
+| Router transit | `203.0.113.0/30`, routers `.1` and `.2` |
+| Client B LAN | `198.51.100.0/24`, gateway `198.51.100.1`, client `198.51.100.10` |
+| Management | `198.18.1.0/30` from operator to router A and `198.18.2.0/30` to router B, router addresses `.2` |
+
+Linux supplies interfaces, VLAN membership and IP addresses. FRRouting supplies the transit routes for the remote LANs. Management uses separate veth links. [Linux bridge documentation](https://docs.kernel.org/networking/bridge.html) · [FRRouting static routes](https://docs.frrouting.org/en/stable-10.5/static.html)
+
+The script uses kernel route inspection and ICMP probes from client namespaces. It checks that traffic is blocked before the static routes are added and passes in both directions after they are installed. It temporarily moves the guest to VLAN 10 to prove that the same probe can pass, then restores VLAN 20 and verifies isolation. A transit link failure cuts client traffic while the operator still reaches both routers. The final probe checks recovery after the link is restored.
+
+## Inspect and clean up
+
+~~~sh
+sudo ./labs/open/run.sh shell
+
+# These commands run from the lab shell.
+ip -n router-a -4 route show
+ip netns exec router-a vtysh -N router-a -c 'show ip route'
+ip netns exec operator ping -n -c 1 198.18.1.2
+exit
+~~~
+
+The lab shell provides console access to each router independently of the data and management links. To recover the transit link within the lab, run `ip -n router-a link set transit up` and repeat the probes.
+
+Exiting the shell, completing the test, or terminating the launcher tears down the lab. FRR instances run inside the child PID namespace. Named namespaces, configuration and runtime files use private mounts. The entry network namespace has only loopback, and all test links are created there or in child namespaces. Rerunning the lab creates fresh routers and clients.
