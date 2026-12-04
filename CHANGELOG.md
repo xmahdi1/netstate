@@ -22,3 +22,4 @@
 - Added internal SSH and TLS verification with enrolled targets, bounded sessions, and a redacting credential resolver interface.
 - Added first-party driver contracts for rendering, observation, planning, execution, verification, and recovery, with shared renderer tests.
 - Added offline Linux/FRRouting rendering for selected interface and IPv4 static route settings, with a reproducible lab check.
+- Added offline Nokia SR Linux rendering for routed IPv4 interfaces and static routes on the reference IXR-D3 profile.

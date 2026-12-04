@@ -4,8 +4,8 @@ The [architecture decision record index](adr/README.md) is the entry point for r
 
 See [Intent documents](intent.md) for the experimental workspace and device format.
 
-See [Drivers](drivers.md) for the offline mock and registry.
+See [Drivers](drivers.md) for the built-in renderer profiles and registry.
 
 Run the [Linux and FRRouting lab](../labs/open/README.md) to check routing, VLAN isolation and recovery in disposable namespaces.
 
-See the [SR Linux transport evaluation](compatibility/srlinux-transports.md) for the lab release and tested management interfaces.
+See the [SR Linux transport evaluation](compatibility/srlinux-transports.md) for tested management interfaces and the [SR Linux renderer evidence](compatibility/srlinux-render.md) for the routed IPv4 lab.

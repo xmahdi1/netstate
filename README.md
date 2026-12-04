@@ -2,7 +2,7 @@
 
 NetState is a Go project for managing networks as code. The goal is to describe desired network state once and use platform drivers to manage physical, virtual, and cloud environments.
 
-NetState is in early development. The CLI can create, validate, and compile local YAML and JSON workspaces. The Linux/FRRouting driver renders a subset of IPv4 interface and static route configuration for an isolated reference lab. [Driver coverage](docs/compatibility/linux-frr-render.md)
+NetState is in early development. The CLI can create, validate, and compile local YAML and JSON workspaces. The Linux/FRRouting and Nokia SR Linux drivers render selected IPv4 interface and static route settings for isolated reference labs. [Linux/FRRouting coverage](docs/compatibility/linux-frr-render.md) · [SR Linux coverage](docs/compatibility/srlinux-render.md)
 
 Discovery, configuration planning, deployment, rollback, and the REST API are planned. The CLI and unit tests run without a device or cloud account.
 

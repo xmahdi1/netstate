@@ -1,0 +1,30 @@
+apiVersion: netstate.io/v1alpha1
+kind: Device
+metadata: {name: router}
+spec:
+  driver: nokia.srlinux
+  interfaces:
+    client: ethernet-1/2
+    transit: ethernet-1/1
+---
+apiVersion: netstate.io/v1alpha1
+kind: InterfaceProfile
+metadata: {name: routed-ports}
+spec:
+  adminState: up
+  targets:
+    - device: {name: router}
+      interface: client
+      ipv4: {addresses: [192.0.2.1/24]}
+    - device: {name: router}
+      interface: transit
+      ipv4: {addresses: [203.0.113.1/30]}
+---
+apiVersion: netstate.io/v1alpha1
+kind: StaticRoute
+metadata: {name: remote-lan}
+spec:
+  device: {name: router}
+  destination: 198.51.100.0/24
+  nextHop: 203.0.113.2
+  interface: transit

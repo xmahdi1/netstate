@@ -7,6 +7,7 @@ import (
 	"github.com/xmahdi1/netstate/internal/compiler"
 	"github.com/xmahdi1/netstate/internal/driver"
 	"github.com/xmahdi1/netstate/internal/drivers/linuxfrr"
+	"github.com/xmahdi1/netstate/internal/drivers/srlinux"
 )
 
 // Service implements application operations independently of CLI output.
@@ -52,5 +53,5 @@ func (s Service) Validate(ctx context.Context, manifest string) (ValidationRepor
 }
 
 func builtInDrivers() (driver.Registry, error) {
-	return driver.NewRegistry(driver.Mock{}, linuxfrr.Driver{})
+	return driver.NewRegistry(driver.Mock{}, linuxfrr.Driver{}, srlinux.Driver{})
 }

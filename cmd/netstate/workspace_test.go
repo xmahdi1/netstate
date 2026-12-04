@@ -12,6 +12,7 @@ import (
 	"github.com/xmahdi1/netstate/internal/app"
 	"github.com/xmahdi1/netstate/internal/compiler"
 	"github.com/xmahdi1/netstate/internal/drivers/linuxfrr"
+	"github.com/xmahdi1/netstate/internal/drivers/srlinux"
 )
 
 func TestWorkspaceCommands(t *testing.T) {
@@ -77,6 +78,27 @@ func TestCompileLinuxFRRLab(t *testing.T) {
 			!strings.Contains(preview.Text, route) {
 			t.Fatalf("unexpected preview: %+v", preview)
 		}
+	}
+}
+
+func TestCompileSRLinuxLab(t *testing.T) {
+	manifest := filepath.Join("..", "..", "labs", "srlinux", "intent", "netstate.yaml")
+	var stdout, stderr bytes.Buffer
+	if status := run(t.Context(), app.New(version), []string{"compile", "--format", "json", "-f", manifest}, &stdout, &stderr); status != exitSuccess {
+		t.Fatalf("compile returned %d\n%s\n%s", status, &stderr, &stdout)
+	}
+	var report compiler.Report
+	if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.Output == nil || !report.Output.Provisional || report.Output.Applicable ||
+		len(report.Output.Previews) != 1 || len(report.Diagnostics) != 0 {
+		t.Fatalf("unexpected report: %s", &stdout)
+	}
+	preview := report.Output.Previews[0]
+	if preview.Driver != srlinux.ID || preview.Profile.OSRelease != srlinux.Release ||
+		!strings.Contains(preview.Text, "static-routes route 198.51.100.0/24 next-hop-group netstate-v4-198-51-100-0-24\n") {
+		t.Fatalf("unexpected preview: %+v", preview)
 	}
 }
 
