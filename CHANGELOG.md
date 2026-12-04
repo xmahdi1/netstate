@@ -13,3 +13,4 @@
 - Added canonical device identities, deterministic ordering, and typed management addresses.
 - Added offline site and link validation, interface bindings, and management credential references.
 - Added interface profiles, workspace defaults, and diagnostics for conflicting settings.
+- Added offline validation for interface MTUs, VLAN segments and port modes, and IPv4 static routes.

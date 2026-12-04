@@ -22,6 +22,9 @@ const (
 	SiteKind             Kind       = "Site"
 	LinkKind             Kind       = "Link"
 	InterfaceProfileKind Kind       = "InterfaceProfile"
+	SegmentKind          Kind       = "Segment"
+	RoutingInstanceKind  Kind       = "RoutingInstance"
+	StaticRouteKind      Kind       = "StaticRoute"
 )
 
 type Metadata struct {
