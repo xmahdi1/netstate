@@ -1,0 +1,62 @@
+apiVersion: netstate.io/v1alpha1
+kind: Device
+metadata: {name: linux-edge}
+spec:
+  driver: linux.frr
+  interfaces:
+    lan: lan
+    transit: transit
+---
+apiVersion: netstate.io/v1alpha1
+kind: Device
+metadata: {name: srl-edge}
+spec:
+  driver: nokia.srlinux
+  interfaces:
+    lan: ethernet-1/2
+    transit: ethernet-1/1
+---
+apiVersion: netstate.io/v1alpha1
+kind: Link
+metadata: {name: transit}
+spec:
+  endpoints:
+    - {device: {name: linux-edge}, interface: transit}
+    - {device: {name: srl-edge}, interface: transit}
+---
+apiVersion: netstate.io/v1alpha1
+kind: InterfaceProfile
+metadata: {name: routed-ports}
+spec:
+  adminState: up
+  targets:
+    - device: {name: linux-edge}
+      interface: lan
+      ipv4: {addresses: [198.51.100.1/24]}
+    - device: {name: linux-edge}
+      interface: transit
+      ipv4: {addresses: [203.0.113.2/30]}
+    - device: {name: srl-edge}
+      interface: lan
+      ipv4: {addresses: [192.0.2.1/24]}
+    - device: {name: srl-edge}
+      interface: transit
+      ipv4: {addresses: [203.0.113.1/30]}
+---
+apiVersion: netstate.io/v1alpha1
+kind: StaticRoute
+metadata: {name: linux-to-srl}
+spec:
+  device: {name: linux-edge}
+  destination: 192.0.2.0/24
+  nextHop: 203.0.113.1
+  interface: transit
+---
+apiVersion: netstate.io/v1alpha1
+kind: StaticRoute
+metadata: {name: srl-to-linux}
+spec:
+  device: {name: srl-edge}
+  destination: 198.51.100.0/24
+  nextHop: 203.0.113.2
+  interface: transit
