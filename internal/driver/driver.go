@@ -1,8 +1,7 @@
-// Package driver defines the offline driver contract and registry.
+// Package driver defines the first-party driver contracts and registry.
 package driver
 
 import (
-	"context"
 	"fmt"
 	"maps"
 
@@ -19,7 +18,6 @@ type Capabilities struct {
 type Driver interface {
 	ID() intent.DriverRef
 	Capabilities() Capabilities
-	Render(ctx context.Context, device intent.Name, feature Feature) (string, error)
 }
 
 type ExtensionProvider interface {
@@ -33,6 +31,7 @@ const (
 	ErrUnknownState           ErrorCode = "unknown_state"
 	ErrDuplicateDriver        ErrorCode = "duplicate_driver"
 	ErrInvalidDriver          ErrorCode = "invalid_driver"
+	ErrIncompleteDriver       ErrorCode = "incomplete_driver"
 	ErrUnknownDriver          ErrorCode = "unknown_driver"
 	ErrUnverifiedCapability   ErrorCode = "unverified_capability"
 	ErrAmbiguousCapability    ErrorCode = "ambiguous_capability"
@@ -64,6 +63,9 @@ func NewRegistry(drivers ...Driver) (Registry, error) {
 		if _, exists := registered[id]; exists {
 			return Registry{}, fmt.Errorf("%w: %q", ErrDuplicateDriver, id)
 		}
+		if err := validateCapabilities(driver); err != nil {
+			return Registry{}, fmt.Errorf("driver %q: %w", id, err)
+		}
 		if provider, ok := driver.(ExtensionProvider); ok {
 			for _, schema := range provider.ExtensionSchemas() {
 				if err := schema.Validate(); err != nil {
@@ -84,6 +86,42 @@ func NewRegistry(drivers ...Driver) (Registry, error) {
 		registered[id] = driver
 	}
 	return Registry{drivers: registered, schemas: schemas}, nil
+}
+
+// validateCapabilities rejects declared operations without an implementation.
+func validateCapabilities(driver Driver) error {
+	seen := make(map[CapabilityRequest]struct{})
+	for _, entry := range driver.Capabilities().Entries {
+		if err := entry.CapabilityRequest.validate(); err != nil {
+			return err
+		}
+		if _, exists := seen[entry.CapabilityRequest]; exists {
+			return fmt.Errorf("%w: more than one declaration for %q", ErrAmbiguousCapability, entry.Feature)
+		}
+		seen[entry.CapabilityRequest] = struct{}{}
+		if err := entry.validateEvidence(); err != nil {
+			return err
+		}
+		var implemented bool
+		switch entry.Operation {
+		case OperationRender:
+			_, implemented = driver.(Renderer)
+		case OperationDiscover:
+			_, implemented = driver.(Observer)
+		case OperationPlan:
+			_, implemented = driver.(Planner)
+		case OperationApply:
+			_, implemented = driver.(Executor)
+		case OperationVerify:
+			_, implemented = driver.(Verifier)
+		case OperationRecover:
+			_, implemented = driver.(Recoverer)
+		}
+		if !implemented {
+			return fmt.Errorf("%w: declared %s for %q", ErrIncompleteDriver, entry.Operation, entry.Feature)
+		}
+	}
+	return nil
 }
 
 func (registry Registry) ExtensionSchemas() []intent.ExtensionSchema {

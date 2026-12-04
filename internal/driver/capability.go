@@ -14,8 +14,11 @@ type Operation string
 type EvidenceKind string
 
 const (
-	TransportOffline  Transport = "offline"
-	FeatureDeviceName Feature   = "mock.device-name"
+	TransportOffline   Transport = "offline"
+	FeatureInterface   Feature   = "interface"
+	FeatureVLAN        Feature   = "segment.vlan"
+	FeatureRouting     Feature   = "routing-instance"
+	FeatureStaticRoute Feature   = "static-route"
 
 	OperationRender   Operation = "render"
 	OperationDiscover Operation = "discover"
@@ -43,8 +46,13 @@ type Capability struct {
 	EvidenceRef string       `json:"evidenceRef"`
 }
 
-// Require checks the exact capability tuple. Render summaries are informational.
-func (capabilities Capabilities) Require(request CapabilityRequest) error {
+type Profile struct {
+	Platform  Platform  `json:"platform"`
+	OSRelease OSRelease `json:"osRelease"`
+	Transport Transport `json:"transport"`
+}
+
+func (request CapabilityRequest) validate() error {
 	if request.Platform == "" || request.OSRelease == "" || request.Feature == "" || request.Transport == "" {
 		return fmt.Errorf("%w: capability requires platform, OS release, feature, and transport", ErrUnsupportedFeature)
 	}
@@ -52,13 +60,33 @@ func (capabilities Capabilities) Require(request CapabilityRequest) error {
 		return fmt.Errorf("%w: capability requires a management mode", ErrUnsupportedFeature)
 	}
 	switch request.Operation {
-	case OperationRender, OperationPlan:
+	case OperationRender:
+		if request.Transport != TransportOffline {
+			return fmt.Errorf("%w: rendering requires the offline transport", ErrUnsupportedFeature)
+		}
+	case OperationPlan:
 	case OperationDiscover, OperationApply, OperationVerify, OperationRecover:
 		if request.Transport == TransportOffline {
 			return fmt.Errorf("%w: %q requires a live transport", ErrUnsupportedFeature, request.Operation)
 		}
 	default:
 		return fmt.Errorf("%w: unknown operation %q", ErrUnsupportedFeature, request.Operation)
+	}
+	return nil
+}
+
+func (entry Capability) validateEvidence() error {
+	fixtureRender := entry.Evidence == EvidenceFixture && entry.Operation == OperationRender && entry.Transport == TransportOffline
+	if strings.TrimSpace(entry.EvidenceRef) == "" || (entry.Evidence != EvidenceLab && !fixtureRender) {
+		return fmt.Errorf("%w: %q has no matching evidence for %s", ErrUnverifiedCapability, entry.Feature, entry.Operation)
+	}
+	return nil
+}
+
+// Require checks the exact capability tuple. Render summaries are informational.
+func (capabilities Capabilities) Require(request CapabilityRequest) error {
+	if err := request.validate(); err != nil {
+		return err
 	}
 	var match *Capability
 	for i := range capabilities.Entries {
@@ -75,9 +103,5 @@ func (capabilities Capabilities) Require(request CapabilityRequest) error {
 		return fmt.Errorf("%w: no %s capability for %q on %s %s over %s in %s mode", ErrUnsupportedFeature,
 			request.Operation, request.Feature, request.Platform, request.OSRelease, request.Transport, request.Mode)
 	}
-	fixtureRender := match.Evidence == EvidenceFixture && request.Operation == OperationRender && request.Transport == TransportOffline
-	if strings.TrimSpace(match.EvidenceRef) == "" || (match.Evidence != EvidenceLab && !fixtureRender) {
-		return fmt.Errorf("%w: %q has no matching evidence for %s", ErrUnverifiedCapability, request.Feature, request.Operation)
-	}
-	return nil
+	return match.validateEvidence()
 }

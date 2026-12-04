@@ -12,11 +12,7 @@ import (
 
 const ReportVersion = "netstate.io/compile/v1alpha1"
 
-type Profile struct {
-	Platform  driver.Platform  `json:"platform"`
-	OSRelease driver.OSRelease `json:"osRelease"`
-	Transport driver.Transport `json:"transport"`
-}
+type Profile = driver.Profile
 
 type Target struct {
 	Device  intent.NamedReference
@@ -67,14 +63,14 @@ func Compile(ctx context.Context, registry driver.Registry, filename string, opt
 		report.Diagnostics = diagnostics
 		return report
 	}
-	requirements := renderRequirements(desired)
+	inputs := renderInputs(desired)
 	output := Output{Desired: desired, Previews: make([]Preview, 0, len(targets)), Provisional: true}
 	for _, target := range targets {
 		if err := ctx.Err(); err != nil {
 			report.Diagnostics = append(report.Diagnostics, diagnostic(CodeCanceled, resourcePath(target.device.ID), err))
 			break
 		}
-		preview, failures := renderTarget(ctx, registry, target, requirements[target.device.ID], desired.Management.Mode)
+		preview, failures := renderTarget(ctx, registry, target, inputs[target.device.ID], desired.Management.Mode)
 		if len(failures) != 0 {
 			report.Diagnostics = append(report.Diagnostics, failures...)
 			continue
@@ -106,7 +102,7 @@ func loadIntent(ctx context.Context, registry driver.Registry, filename string) 
 	return loaded, desired, []Diagnostic{}
 }
 
-func renderTarget(ctx context.Context, registry driver.Registry, target selectedTarget, requirements []renderRequirement, mode intent.ManagementMode) (Preview, []Diagnostic) {
+func renderTarget(ctx context.Context, registry driver.Registry, target selectedTarget, input *renderInput, mode intent.ManagementMode) (Preview, []Diagnostic) {
 	device := target.device
 	path := resourcePath(device.ID)
 	implementation, err := registry.Lookup(device.Driver)
@@ -118,36 +114,45 @@ func renderTarget(ctx context.Context, registry driver.Registry, target selected
 	if err != nil {
 		return Preview{}, []Diagnostic{diagnostic(CodeUnsupportedCapability, path+"/profile", err)}
 	}
-	request := driver.CapabilityRequest{
-		Platform: profile.Platform, OSRelease: profile.OSRelease, Transport: profile.Transport,
-		Operation: driver.OperationRender, Feature: driver.FeatureDeviceName, Mode: mode,
+	request := driver.RenderRequest{Device: device.ID, Profile: profile, Mode: mode}
+	if input != nil {
+		request.Intent = input.intent
 	}
-	if err := capabilities.Require(request); err != nil {
-		return Preview{}, []Diagnostic{capabilityDiagnostic(path, err)}
+	tuple := driver.CapabilityRequest{
+		Platform: profile.Platform, OSRelease: profile.OSRelease, Transport: profile.Transport,
+		Operation: driver.OperationRender, Mode: mode,
 	}
 	var failures []Diagnostic
-	for _, requirement := range requirements {
-		request.Feature = requirement.feature
-		if err := capabilities.Require(request); err != nil {
-			failures = append(failures, capabilityDiagnostic(requirement.path, err))
-			continue
+	if input != nil {
+		for _, requirement := range input.requirements {
+			tuple.Feature = requirement.feature
+			if err := capabilities.Require(tuple); err != nil {
+				failures = append(failures, capabilityDiagnostic(requirement.path, err))
+			}
 		}
-		// The current renderer accepts only a device name.
-		err := fmt.Errorf("rendering %q intent is unsupported by the current renderer", requirement.feature)
-		failures = append(failures, diagnostic(CodeUnsupportedCapability, requirement.path, err))
 	}
 	if len(failures) != 0 {
 		return Preview{}, failures
 	}
-	preview, err := implementation.Render(ctx, device.ID.Name, driver.FeatureDeviceName)
+	if err := capabilities.RequireRender(request); err != nil {
+		return Preview{}, []Diagnostic{capabilityDiagnostic(path, err)}
+	}
+	renderer, ok := implementation.(driver.Renderer)
+	if !ok {
+		return Preview{}, []Diagnostic{diagnostic(CodeRenderFailed, path, driver.ErrIncompleteDriver)}
+	}
+	preview, err := renderer.Render(ctx, request)
 	if err != nil {
+		if errors.Is(err, driver.ErrUnsupportedFeature) {
+			return Preview{}, []Diagnostic{capabilityDiagnostic(path, err)}
+		}
 		code := CodeRenderFailed
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			code = CodeCanceled
 		}
 		return Preview{}, []Diagnostic{diagnostic(code, path, err)}
 	}
-	return Preview{Device: device.ID, Driver: device.Driver, Profile: profile, Text: preview}, nil
+	return Preview{Device: device.ID, Driver: device.Driver, Profile: profile, Text: preview.Text}, nil
 }
 
 func selectProfile(capabilities driver.Capabilities, chosen *Profile, mode intent.ManagementMode) (Profile, error) {
@@ -159,7 +164,7 @@ func selectProfile(capabilities driver.Capabilities, chosen *Profile, mode inten
 	}
 	var profile Profile
 	for _, entry := range capabilities.Entries {
-		if entry.Operation != driver.OperationRender || entry.Feature != driver.FeatureDeviceName || entry.Transport != driver.TransportOffline || entry.Mode != mode {
+		if entry.Operation != driver.OperationRender || entry.Transport != driver.TransportOffline || entry.Mode != mode {
 			continue
 		}
 		candidate := Profile{Platform: entry.Platform, OSRelease: entry.OSRelease, Transport: entry.Transport}
