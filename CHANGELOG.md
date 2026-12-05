@@ -25,3 +25,4 @@
 - Added offline Nokia SR Linux rendering for routed IPv4 interfaces and static routes on the reference IXR-D3 profile.
 - Published a machine-readable compatibility matrix with evidence for each qualified reference profile.
 - Added a local SQLite workspace store with versioned migrations, transactional metadata writes, and single-writer locking.
+- Added an internal read-only discovery interface with inventory authorization, identity checks, deadlines, and explicit observation completeness.

@@ -59,7 +59,7 @@ func (mock Mock) Render(ctx context.Context, request RenderRequest) (NativePrevi
 }
 
 // Observe reports that no device state is available in the offline mock.
-func (Mock) Observe(ctx context.Context, _ ObservationRequest) (Observation, error) {
+func (Mock) Observe(ctx context.Context, _ ObservationRequest, _ ObservationReader) (Observation, error) {
 	if err := ctx.Err(); err != nil {
 		return Observation{}, err
 	}

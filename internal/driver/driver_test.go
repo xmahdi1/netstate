@@ -46,7 +46,7 @@ func TestMockRendersDeviceFixture(t *testing.T) {
 }
 
 func TestMockReportsUnknownState(t *testing.T) {
-	observation, err := (Mock{}).Observe(t.Context(), ObservationRequest{})
+	observation, err := (Mock{}).Observe(t.Context(), ObservationRequest{}, nil)
 	if len(observation.Fields) != 0 || !errors.Is(err, ErrUnknownState) {
 		t.Fatalf("got observation %v and error %v, want unknown state", observation, err)
 	}
@@ -56,7 +56,7 @@ func TestMockHonorsCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	mock := Mock{}
-	if observation, err := mock.Observe(ctx, ObservationRequest{}); len(observation.Fields) != 0 || !errors.Is(err, context.Canceled) {
+	if observation, err := mock.Observe(ctx, ObservationRequest{}, nil); len(observation.Fields) != 0 || !errors.Is(err, context.Canceled) {
 		t.Fatalf("got observation %v and error %v, want cancellation with unknown state", observation, err)
 	}
 }

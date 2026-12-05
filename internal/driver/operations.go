@@ -18,7 +18,13 @@ type Target struct {
 // Observer reads normalized configuration within the requested scope. Unknown
 // state must remain distinct from confirmed absence.
 type Observer interface {
-	Observe(context.Context, ObservationRequest) (Observation, error)
+	Observe(context.Context, ObservationRequest, ObservationReader) (Observation, error)
+}
+
+// ObservationReader exposes native read data for resources in the authorized
+// request. The discovery service binds target, fields, and context.
+type ObservationReader interface {
+	ReadResource(intent.ResourceID) ([]byte, error)
 }
 
 type ObservationRequest struct {
@@ -26,10 +32,13 @@ type ObservationRequest struct {
 	Scope  []intent.ManagedResourceFields
 }
 
+// Complete describes coverage of the requested fields for this observation.
 type Observation struct {
 	Device      intent.ResourceID
 	Fingerprint string
 	ObservedAt  time.Time
+	Capability  CapabilityRequest
+	Complete    bool
 	Fields      []ObservedField
 }
 
