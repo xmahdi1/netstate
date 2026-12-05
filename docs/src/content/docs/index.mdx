@@ -1,0 +1,23 @@
+---
+title: NetState documentation
+description: Learn to validate network intent and preview configuration with NetState.
+template: splash
+hero:
+  tagline: Describe your network in YAML. Check the workspace and preview configuration for each device.
+  actions:
+    - text: Get started
+      link: /getting-started/quickstart/
+      icon: right-arrow
+    - text: CLI reference
+      link: /reference/cli/
+      variant: minimal
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+<CardGrid>
+  <LinkCard title="Getting started" href="/getting-started/quickstart/" description="Build the CLI and compile your first workspace." />
+  <LinkCard title="Concepts" href="/concepts/workspaces/" description="Understand workspaces, intent, drivers, and previews." />
+  <LinkCard title="Tasks" href="/tasks/write-ipv4-intent/" description="Write an IPv4 workspace and try the bundled labs." />
+  <LinkCard title="Reference" href="/reference/cli/" description="Look up CLI flags, YAML fields, and supported platforms." />
+</CardGrid>

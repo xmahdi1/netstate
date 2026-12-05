@@ -31,17 +31,17 @@ func (Driver) Capabilities() driver.Capabilities {
 				Platform: Platform, OSRelease: Release, Transport: driver.TransportOffline,
 				Feature: feature, Operation: driver.OperationRender, Mode: intent.ModeScoped,
 			},
-			Evidence: driver.EvidenceLab, EvidenceRef: "docs/compatibility/srlinux-render.md",
+			Evidence: driver.EvidenceLab, EvidenceRef: "labs/srlinux/intent/netstate.yaml",
 		})
 	}
 	entries = append(entries,
 		driver.Capability{
 			CapabilityRequest: interfaceDiscovery, Evidence: driver.EvidenceLab,
-			EvidenceRef: "docs/compatibility/srlinux-interface-observation.md",
+			EvidenceRef: "internal/drivers/srlinux/interface_lab_test.go",
 		},
 		driver.Capability{
 			CapabilityRequest: routeDiscovery, Evidence: driver.EvidenceLab,
-			EvidenceRef: "docs/compatibility/srlinux-static-route-observation.md",
+			EvidenceRef: "internal/drivers/srlinux/route_lab_test.go",
 		},
 	)
 	return driver.Capabilities{Render: features, Entries: entries}

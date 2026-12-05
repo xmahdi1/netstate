@@ -49,7 +49,7 @@ type compatibilityTest struct {
 
 func readCompatibilityMatrix(t *testing.T, root fs.FS) compatibilityMatrix {
 	t.Helper()
-	data, err := fs.ReadFile(root, "docs/compatibility/matrix.json")
+	data, err := fs.ReadFile(root, "internal/app/testdata/compatibility.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,9 +76,11 @@ func TestReferenceCompatibilityMatrix(t *testing.T) {
 			if _, err := time.Parse(time.DateOnly, evidence.CheckedOn); err != nil {
 				t.Fatal(err)
 			}
-			if evidence.Kind == "contract" && (evidence.Test == "" ||
-				!bytes.Contains(data, []byte("func "+evidence.Test+"("))) {
-				t.Fatalf("contract test %q is missing from %s", evidence.Test, path)
+			if evidence.Kind == "contract" && evidence.Test == "" {
+				t.Fatal("contract evidence requires a test name")
+			}
+			if evidence.Test != "" && !bytes.Contains(data, []byte("func "+evidence.Test+"(")) {
+				t.Fatalf("evidence test %q is missing from %s", evidence.Test, path)
 			}
 		})
 	}

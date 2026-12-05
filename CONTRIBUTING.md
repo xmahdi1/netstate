@@ -59,10 +59,6 @@ GitHub manages CodeQL through the repository's default code scanning setup. The 
 
 Use synthetic network examples and scrub logs before posting them. Keep credentials, private addresses tied to real environments, device configurations, and operational inventories out of commits, issues, and pull requests.
 
-## Development reference
+## Edit the docs
 
-- [Architecture decisions](docs/adr/README.md)
-- [Driver contracts](docs/development/drivers.md)
-- [Local state and adoption](docs/development/state.md)
-- [Semantic diff internals](docs/development/scoped-diff.md)
-- [Compatibility matrix and lab evidence](docs/compatibility/README.md)
+See the [documentation site](docs/README.md) for local setup. Run `npm run build` in `docs/` before sending a docs change.

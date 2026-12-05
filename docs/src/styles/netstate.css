@@ -1,0 +1,30 @@
+:root {
+  --sl-color-accent-low: #142a47;
+  --sl-color-accent: #65a6ff;
+  --sl-color-accent-high: #c6e0ff;
+  --sl-content-width: 48rem;
+  --sl-sidebar-width: 18rem;
+  --sl-font-system: system-ui, sans-serif;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #eaf3ff;
+  --sl-color-accent: #175cb7;
+  --sl-color-accent-high: #103f7e;
+  --sl-color-bg-nav: #f3f7fd;
+  --sl-color-bg-sidebar: #f8faff;
+}
+
+:root[data-theme='light'] [aria-current='page'] {
+  --sl-color-text-invert: #fff;
+}
+
+.site-title {
+  color: var(--sl-color-white);
+  font-weight: 750;
+}
+
+.hero {
+  padding-block: 2rem;
+  border-bottom: 1px solid var(--sl-color-hairline);
+}
