@@ -13,5 +13,5 @@ The current rows cover scoped offline rendering and read-only observation. Use t
 Each row has a result, a recovery level and references to evidence by ID. Evidence records provide repository-relative links, a UTC check date and the test name when applicable. `not-tested` means the row has no driver recovery evidence. Passing rows require passing contract and lab evidence. The driver registry and evidence links are checked during the Go tests.
 
 - Linux and FRRouting. [Rendering](linux-frr-render.md), [Interface observation](linux-interface-observation.md), [Static route observation](frr-static-route-observation.md)
-- Nokia SR Linux. [Rendering](srlinux-render.md), [Interface observation](srlinux-interface-observation.md)
+- Nokia SR Linux. [Rendering](srlinux-render.md), [Interface observation](srlinux-interface-observation.md), [Static route observation](srlinux-static-route-observation.md)
 - [Mixed IPv4 routing lab](../../labs/mixed/README.md)

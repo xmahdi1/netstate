@@ -55,7 +55,17 @@ func (o *InterfaceOpener) OpenReadOnly(ctx context.Context, target driver.Target
 	if target != o.target {
 		return nil, discovery.ErrDenied
 	}
-	client, err := o.verifier.OpenGNMI(ctx, target.Device, o.auth)
+	client, err := openVerifiedLab(ctx, o.verifier, target.Device, o.auth)
+	if err != nil {
+		return nil, err
+	}
+	return &interfaceSession{client: client, identity: discovery.Identity{
+		Fingerprint: o.auth.Fingerprint, Platform: Platform, OSRelease: Release,
+	}, ports: o.ports}, nil
+}
+
+func openVerifiedLab(ctx context.Context, verifier *transport.Verifier, device intent.ResourceID, auth transport.GNMIAuthentication) (*transport.GNMIReader, error) {
+	client, err := verifier.OpenGNMI(ctx, device, auth)
 	if err != nil {
 		return nil, err
 	}
@@ -63,9 +73,7 @@ func (o *InterfaceOpener) OpenReadOnly(ctx context.Context, target driver.Target
 		_ = client.Close()
 		return nil, err
 	}
-	return &interfaceSession{client: client, identity: discovery.Identity{
-		Fingerprint: o.auth.Fingerprint, Platform: Platform, OSRelease: Release,
-	}, ports: o.ports}, nil
+	return client, nil
 }
 
 func verifyProfile(ctx context.Context, client gnmiGetter) error {

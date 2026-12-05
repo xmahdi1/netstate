@@ -14,7 +14,7 @@ The reference platforms' tested feature subsets and evidence are listed in the [
 
 `linux.frr` renders Linux interface settings and FRRouting IPv4 static routes for its qualified offline profile. Its local discovery profiles observe bound Linux interfaces and configured FRRouting IPv4 static routes in the default routing context. [Linux/FRRouting rendering](compatibility/linux-frr-render.md), [Linux interface observation](compatibility/linux-interface-observation.md), [FRRouting static route observation](compatibility/frr-static-route-observation.md)
 
-`nokia.srlinux` renders IPv4 interface and route configuration for the pinned 7220 IXR-D3 lab. It reads interface admin state and IPv4 configuration over gNMI. [SR Linux rendering](compatibility/srlinux-render.md), [SR Linux interface observation](compatibility/srlinux-interface-observation.md)
+`nokia.srlinux` renders IPv4 interface and route configuration for the pinned 7220 IXR-D3 lab. It reads interface settings and configured static routes over gNMI. [Rendering](compatibility/srlinux-render.md), [Interface observation](compatibility/srlinux-interface-observation.md), [Static route observation](compatibility/srlinux-static-route-observation.md)
 
 Drivers may register a typed extension schema under their own versioned namespace. The loader keeps extension settings separate from canonical workspace, management, and interface fields. See [Intent documents](intent.md) for the document format.
 
