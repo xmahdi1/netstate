@@ -29,3 +29,4 @@
 - Added read-only observation of administrative state, MTU, and IPv4 addresses on enrolled Linux interfaces.
 - Added read-only observation of configured IPv4 static routes in the default FRRouting context.
 - Added read-only SR Linux interface observation over verified gNMI.
+- Added read-only observation of SR Linux IPv4 static routes in the default network instance.

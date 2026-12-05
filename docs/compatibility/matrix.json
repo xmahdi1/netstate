@@ -98,6 +98,20 @@
       "recovery": "not-tested",
       "coverage": ["admin-state", "untagged-ethernet-subinterface-0", "ipv4-addresses-default-context"],
       "evidence": ["srlinux-interface-contract", "srlinux-interface-lab"]
+    },
+    {
+      "driver": "nokia.srlinux",
+      "platform": "srlinux-ixr-d3",
+      "osRelease": "25.10.5-111",
+      "feature": "static-route",
+      "transport": "gnmi-tls",
+      "operation": "discover",
+      "mode": "scoped",
+      "certification": "observed",
+      "result": "pass",
+      "recovery": "not-tested",
+      "coverage": ["ipv4-default-context", "direct-ipv4-gateway", "configured-inactive-routes"],
+      "evidence": ["srlinux-route-contract", "srlinux-route-lab"]
     }
   ],
   "evidence": {
@@ -163,6 +177,20 @@
     "srlinux-interface-lab": {
       "kind": "lab",
       "path": "docs/compatibility/srlinux-interface-observation.md",
+      "checkedOn": "2026-12-05",
+      "result": "pass",
+      "image": "ghcr.io/nokia/srlinux@sha256:f3b5223966f53a4d0f719736d6e2623eba8b861bed2ad1d0fdc78cab75c54a1d"
+    },
+    "srlinux-route-contract": {
+      "kind": "contract",
+      "path": "internal/drivers/srlinux/route_observation_test.go",
+      "test": "TestNormalizeSRLinuxStaticRoute",
+      "checkedOn": "2026-12-05",
+      "result": "pass"
+    },
+    "srlinux-route-lab": {
+      "kind": "lab",
+      "path": "docs/compatibility/srlinux-static-route-observation.md",
       "checkedOn": "2026-12-05",
       "result": "pass",
       "image": "ghcr.io/nokia/srlinux@sha256:f3b5223966f53a4d0f719736d6e2623eba8b861bed2ad1d0fdc78cab75c54a1d"

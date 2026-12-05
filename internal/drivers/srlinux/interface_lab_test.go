@@ -36,39 +36,12 @@ func TestSRLinuxInterfaceObservationLab(t *testing.T) {
 	if dir == "" {
 		t.Skip("set NETSTATE_SRLINUX_LAB_DIR in the isolated SR Linux lab")
 	}
-	address, err := netip.ParseAddrPort(os.Getenv("NETSTATE_SRLINUX_LAB_ADDRESS"))
-	if err != nil {
-		t.Fatal("NETSTATE_SRLINUX_LAB_ADDRESS must be an IP and port")
-	}
-	read := func(name string) []byte {
-		t.Helper()
-		data, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return data
-	}
-	roots := x509.NewCertPool()
-	certBytes := read("server.pem")
-	block, _ := pem.Decode(certBytes)
-	if block == nil || !roots.AppendCertsFromPEM(certBytes) {
-		t.Fatal("expected a lab server certificate in server.pem")
-	}
-	fingerprint := fmt.Sprintf("sha256:%x", sha256.Sum256(block.Bytes))
-	const credential intent.CredentialRef = "secret://lab/srlinux"
-	secret := labSecret(strings.TrimSpace(string(read("reader.pass"))))
-	verifier, err := transport.NewVerifier(nil, []transport.TLSEnrollment{{
-		Endpoint:   transport.Endpoint{Device: labDevice, Address: address},
-		ServerName: "srl-test", Roots: roots,
-	}}, secret, 25*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	verifier, auth := labTransport(t, dir)
+	fingerprint := auth.Fingerprint
 	down := labPort
 	down.Name = "spare"
-	device := intent.CanonicalDevice{ID: labDevice, Driver: ID, CredentialRef: credential,
+	device := intent.CanonicalDevice{ID: labDevice, Driver: ID, CredentialRef: auth.CredentialRef,
 		Interfaces: []intent.InterfaceBinding{{Name: labPort.Name, Native: "ethernet-1/1"}, {Name: down.Name, Native: "ethernet-1/2"}}}
-	auth := transport.GNMIAuthentication{User: "netstate-read", CredentialRef: credential, Fingerprint: fingerprint}
 	opener, err := NewInterfaceOpener(device, verifier, auth)
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +68,7 @@ func TestSRLinuxInterfaceObservationLab(t *testing.T) {
 		{upRequest, "ethernet-1/1", "readback-up.txt"},
 		{downRequest, "ethernet-1/2", "readback-down.txt"},
 	} {
-		admin, prefixes := nativeInterfaceReadback(t, fixture.nativePort, string(read(fixture.readback)))
+		admin, prefixes := nativeInterfaceReadback(t, fixture.nativePort, string(labFile(t, dir, fixture.readback)))
 		observed, err := service.Discover(t.Context(), fixture.request)
 		if err != nil || len(observed.Fields) != len(fixture.request.Scope[0].Fields) || observed.Complete ||
 			observed.Fingerprint != fingerprint || observed.Capability != interfaceDiscovery || observed.Device != labDevice {
@@ -136,6 +109,40 @@ func TestSRLinuxInterfaceObservationLab(t *testing.T) {
 	if err != nil || !full.Complete || len(full.Fields) != 2 {
 		t.Fatalf("unexpected complete observation: %+v, %v", full, err)
 	}
+}
+
+func labTransport(t *testing.T, dir string) (*transport.Verifier, transport.GNMIAuthentication) {
+	t.Helper()
+	address, err := netip.ParseAddrPort(os.Getenv("NETSTATE_SRLINUX_LAB_ADDRESS"))
+	if err != nil {
+		t.Fatal("NETSTATE_SRLINUX_LAB_ADDRESS must be an IP and port")
+	}
+	roots := x509.NewCertPool()
+	certBytes := labFile(t, dir, "server.pem")
+	block, _ := pem.Decode(certBytes)
+	if block == nil || !roots.AppendCertsFromPEM(certBytes) {
+		t.Fatal("expected a lab server certificate in server.pem")
+	}
+	secret := labSecret(strings.TrimSpace(string(labFile(t, dir, "reader.pass"))))
+	verifier, err := transport.NewVerifier(nil, []transport.TLSEnrollment{{
+		Endpoint:   transport.Endpoint{Device: labDevice, Address: address},
+		ServerName: "srl-test", Roots: roots,
+	}}, secret, 25*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return verifier, transport.GNMIAuthentication{
+		User: "netstate-read", CredentialRef: "secret://lab/srlinux", Fingerprint: fmt.Sprintf("sha256:%x", sha256.Sum256(block.Bytes)),
+	}
+}
+
+func labFile(t *testing.T, dir, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }
 
 func nativeInterfaceReadback(t *testing.T, port, data string) (intent.AdminState, []netip.Prefix) {
