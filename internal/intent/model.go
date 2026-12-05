@@ -101,6 +101,11 @@ var (
 	driverPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+(-[a-z0-9]+)*)*$`)
 )
 
+// Valid reports whether name has the syntax of a workspace or resource name.
+func (name Name) Valid() bool {
+	return namePattern.MatchString(string(name))
+}
+
 // ParseWorkspace decodes a JSON workspace without opening any listed sources.
 func ParseWorkspace(data []byte) (Workspace, error) {
 	if err := checkJSON(data); err != nil {
@@ -152,14 +157,14 @@ func (document Document) validate(kind Kind) error {
 	if document.Kind != kind {
 		return fmt.Errorf("kind must be %q", kind)
 	}
-	if !namePattern.MatchString(string(document.Metadata.Name)) {
+	if !document.Metadata.Name.Valid() {
 		return errors.New("metadata.name must contain lowercase letters or digits separated by optional hyphens")
 	}
 	if document.Metadata.Scope != "" {
 		if kind == WorkspaceKind {
 			return errors.New("metadata.scope must be omitted on a workspace")
 		}
-		if !namePattern.MatchString(string(document.Metadata.Scope)) {
+		if !document.Metadata.Scope.Valid() {
 			return errors.New("metadata.scope must contain lowercase letters or digits separated by optional hyphens")
 		}
 	}

@@ -6,6 +6,8 @@ See [Intent documents](intent.md) for the experimental workspace and device form
 
 See [Drivers](drivers.md) for the built-in renderer profiles and registry.
 
+See [Local workspace state](state.md) for SQLite storage, migrations and backup procedures.
+
 The [compatibility matrix](compatibility/README.md) records tested features by platform release and operation.
 
 Run the [Linux and FRRouting lab](../labs/open/README.md) to check routing, VLAN isolation and recovery in disposable namespaces.
