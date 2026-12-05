@@ -124,7 +124,7 @@
     },
     "linux-frr-render": {
       "kind": "lab",
-      "path": "docs/compatibility/linux-frr-render.md",
+      "path": "labs/open/run.sh#render",
       "checkedOn": "2026-12-04",
       "result": "pass"
     },
@@ -137,7 +137,8 @@
     },
     "linux-interface-lab": {
       "kind": "lab",
-      "path": "docs/compatibility/linux-interface-observation.md",
+      "path": "internal/drivers/linuxfrr/reader_linux_test.go",
+      "test": "TestLinuxInterfaceObservationLab",
       "checkedOn": "2026-12-05",
       "result": "pass"
     },
@@ -150,13 +151,14 @@
     },
     "frr-route-lab": {
       "kind": "lab",
-      "path": "docs/compatibility/frr-static-route-observation.md",
+      "path": "internal/drivers/linuxfrr/route_reader_linux_test.go",
+      "test": "TestFRRStaticRouteObservationLab",
       "checkedOn": "2026-12-05",
       "result": "pass"
     },
     "mixed-ipv4": {
       "kind": "lab",
-      "path": "labs/mixed/README.md#reference-results",
+      "path": "labs/mixed/intent/netstate.yaml",
       "checkedOn": "2026-12-04",
       "result": "pass"
     },
@@ -176,7 +178,8 @@
     },
     "srlinux-interface-lab": {
       "kind": "lab",
-      "path": "docs/compatibility/srlinux-interface-observation.md",
+      "path": "internal/drivers/srlinux/interface_lab_test.go",
+      "test": "TestSRLinuxInterfaceObservationLab",
       "checkedOn": "2026-12-05",
       "result": "pass",
       "image": "ghcr.io/nokia/srlinux@sha256:f3b5223966f53a4d0f719736d6e2623eba8b861bed2ad1d0fdc78cab75c54a1d"
@@ -190,14 +193,15 @@
     },
     "srlinux-route-lab": {
       "kind": "lab",
-      "path": "docs/compatibility/srlinux-static-route-observation.md",
+      "path": "internal/drivers/srlinux/route_lab_test.go",
+      "test": "TestSRLinuxStaticRouteObservationLab",
       "checkedOn": "2026-12-05",
       "result": "pass",
       "image": "ghcr.io/nokia/srlinux@sha256:f3b5223966f53a4d0f719736d6e2623eba8b861bed2ad1d0fdc78cab75c54a1d"
     },
     "srlinux-render": {
       "kind": "lab",
-      "path": "docs/compatibility/srlinux-render.md",
+      "path": "labs/srlinux/intent/netstate.yaml",
       "checkedOn": "2026-12-04",
       "result": "pass",
       "image": "ghcr.io/nokia/srlinux@sha256:f3b5223966f53a4d0f719736d6e2623eba8b861bed2ad1d0fdc78cab75c54a1d"

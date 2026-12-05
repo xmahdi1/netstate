@@ -1,6 +1,9 @@
-# CLI reference
+---
+title: CLI reference
+description: NetState commands, flags, output, and exit codes.
+---
 
-The examples use the `netstate` executable. If you built it in the repository as shown in [Getting started](getting-started.md), use `bin/netstate`.
+The examples use the `netstate` executable. If you built it in the repository as shown in [Getting started](/getting-started/quickstart/), use `bin/netstate`.
 
 | Command | What it does |
 |---|---|

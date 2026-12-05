@@ -1,54 +1,11 @@
-# Workspace files
+---
+title: Workspace fields
+description: YAML document types, names, references, and supported fields.
+---
 
 A workspace is a manifest and one or more local YAML or JSON source files. Use `netstate.io/v1alpha1` for `apiVersion`. The format is experimental.
 
-## Workspace manifest
-
-Save this as `netstate.yaml`.
-
-```yaml
-apiVersion: netstate.io/v1alpha1
-kind: Workspace
-metadata: {name: demo}
-spec:
-  sources: [network.yaml]
-```
-
-Source paths are relative to the manifest. Use forward slashes and keep the sources inside the workspace directory. A YAML source can hold several documents separated by `---`. A JSON source holds one document.
-
-## Devices and interfaces
-
-Save this as `network.yaml` beside the manifest. `transit` is the alias used in intent. `eth1` is the native interface name used by the driver.
-
-```yaml
-apiVersion: netstate.io/v1alpha1
-kind: Device
-metadata: {name: edge-a}
-spec:
-  driver: linux.frr
-  interfaces: {transit: eth1}
----
-apiVersion: netstate.io/v1alpha1
-kind: InterfaceProfile
-metadata: {name: transit-ports}
-spec:
-  adminState: up
-  targets:
-    - device: {name: edge-a}
-      interface: transit
-      ipv4: {addresses: [203.0.113.2/30]}
----
-apiVersion: netstate.io/v1alpha1
-kind: StaticRoute
-metadata: {name: remote-lan}
-spec:
-  device: {name: edge-a}
-  destination: 192.0.2.0/24
-  nextHop: 203.0.113.1
-  interface: transit
-```
-
-From that directory, run `netstate validate` and `netstate compile`. The preview contains an address and an IPv4 static route on `eth1`.
+See [Write an IPv4 workspace](/tasks/write-ipv4-intent/) for a complete manifest and source example.
 
 ## Names and references
 
@@ -109,6 +66,6 @@ netstate validate -f netstate.yaml
 netstate schema > netstate.schema.json
 ```
 
-The schema covers individual document structure. Use `validate` to check cross-file references and driver extension settings. Use `compile` to check [rendering support](drivers.md).
+The schema covers individual document structure. Use `validate` to check cross-file references and driver extension settings. Use `compile` to check [rendering support](/reference/platforms/).
 
 File limits are 1 MiB per file, 128 source files, 16 MiB per workspace, and 32 nesting levels. Unknown and duplicate fields, YAML anchors and aliases, and custom YAML tags are errors.

@@ -1,0 +1,21 @@
+import { defineConfig } from 'astro/config';
+import starlight from '@astrojs/starlight';
+
+export default defineConfig({
+  integrations: [
+    starlight({
+      title: 'NetState',
+      description: 'Validate network intent and preview device configuration.',
+      social: [
+        { icon: 'github', label: 'GitHub', href: 'https://github.com/xmahdi1/netstate' },
+      ],
+      customCss: ['./src/styles/netstate.css'],
+      sidebar: [
+        { label: 'Getting started', items: ['getting-started/quickstart'] },
+        { label: 'Concepts', items: ['concepts/workspaces'] },
+        { label: 'Tasks', items: ['tasks/write-ipv4-intent', 'tasks/preview-mixed-network', 'tasks/run-linux-lab'] },
+        { label: 'Reference', items: ['reference/cli', 'reference/workspace', 'reference/platforms'] },
+      ],
+    }),
+  ],
+});

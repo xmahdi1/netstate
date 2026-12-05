@@ -30,17 +30,17 @@ func (Driver) Capabilities() driver.Capabilities {
 				Platform: Platform, OSRelease: Release, Transport: driver.TransportOffline,
 				Feature: feature, Operation: driver.OperationRender, Mode: intent.ModeScoped,
 			},
-			Evidence: driver.EvidenceLab, EvidenceRef: "docs/compatibility/linux-frr-render.md",
+			Evidence: driver.EvidenceLab, EvidenceRef: "labs/open/run.sh#render",
 		})
 	}
 	entries = append(entries,
 		driver.Capability{
 			CapabilityRequest: interfaceDiscovery, Evidence: driver.EvidenceLab,
-			EvidenceRef: "docs/compatibility/linux-interface-observation.md",
+			EvidenceRef: "internal/drivers/linuxfrr/reader_linux_test.go",
 		},
 		driver.Capability{
 			CapabilityRequest: routeDiscovery, Evidence: driver.EvidenceLab,
-			EvidenceRef: "docs/compatibility/frr-static-route-observation.md",
+			EvidenceRef: "internal/drivers/linuxfrr/route_reader_linux_test.go",
 		},
 	)
 	return driver.Capabilities{Render: features, Entries: entries}

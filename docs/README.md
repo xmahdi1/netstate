@@ -1,13 +1,13 @@
-# NetState docs
+# NetState documentation site
 
-- [Getting started](getting-started.md) walks you through building the CLI and creating a workspace.
-- [CLI reference](cli.md) lists commands, options, output, and exit codes.
-- [Workspace files](intent.md) explains the YAML structure and shows interface and route examples.
-- [Platform drivers](drivers.md) lists the available previews and links to the supported release profiles.
+Install Node.js 24 LTS, then run these commands from the repository root.
 
-## Try a lab
+```sh
+cd docs
+npm ci
+npm run dev
+```
 
-- [Mixed IPv4 routing](../labs/mixed/README.md) shows how to use one workspace to preview config for Linux/FRRouting and Nokia SR Linux, then load it manually in an isolated lab.
-- [Linux and FRRouting](../labs/open/README.md) shows how to run a routing and VLAN lab in disposable Linux namespaces.
+Open the local URL printed by Astro. For a static build with search, run `npm run build` and `npm run preview`. The generated site is in `dist/`.
 
-[Contributor documentation](../CONTRIBUTING.md#development-reference)
+Start with the [quickstart](src/content/docs/getting-started/quickstart.md) or see the [CLI reference](src/content/docs/reference/cli.md). Page sources live in `src/content/docs/`.

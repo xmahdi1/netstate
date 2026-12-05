@@ -12,8 +12,8 @@ Linux client       Linux/FRRouting         Nokia SR Linux       SR Linux client
 
 Use an isolated guest with two clients and existing Ethernet links. Install `jq` where you build NetState.
 
-- **Linux router** uses `lan` and `transit`, with IPv4 forwarding enabled and FRRouting's `mgmtd`, `zebra`, and `staticd` running. [Linux/FRRouting profile](../../docs/compatibility/linux-frr-render.md)
-- **SR Linux router** uses the pinned IXR-D3 image, the default network instance, and untagged ports. Attach `ethernet-1/1` to the Linux transit link and `ethernet-1/2` to the SR Linux client. [SR Linux profile](../../docs/compatibility/srlinux-render.md) · [Lab interface mappings](https://containerlab.dev/manual/kinds/srl/)
+- **Linux router** uses `lan` and `transit`, with IPv4 forwarding enabled and FRRouting's `mgmtd`, `zebra`, and `staticd` running. The reference package is `10.5.1-1ubuntu4.1`.
+- **SR Linux router** uses the AMD64 IXR-D3 image at release `25.10.5-111`, the default network instance, and untagged ports. Attach `ethernet-1/1` to the Linux transit link and `ethernet-1/2` to the SR Linux client. [Lab interface mappings](https://containerlab.dev/manual/kinds/srl/)
 
 | Client | Address | Gateway |
 |---|---|---|
@@ -47,5 +47,3 @@ With only the interface settings in place, each client should reach its gateway.
 Load the static route files and check both routing tables. The Linux kernel should show `192.0.2.0/24` via `203.0.113.1`. SR Linux should show an active static route to `198.51.100.0/24` via `203.0.113.2` on `ethernet-1/1.0`.
 
 Run `ping -4 -n -c 3 -W 2` from each client to the other client. Bring down the Linux transit link and repeat the probes to confirm loss of the remote path while both local gateways remain reachable. Restore the transit link, wait for both directions to respond, and verify forwarding again.
-
-[Reference lab evidence](../../docs/compatibility/mixed-ipv4-lab.md)
