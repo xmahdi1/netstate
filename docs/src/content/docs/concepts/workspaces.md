@@ -16,6 +16,9 @@ A workspace starts with a manifest named `netstate.yaml`. It lists local YAML or
 
 1. **Validate** the files and references. Validation can succeed even when a driver cannot render some settings.
 2. **Compile** the workspace. NetState checks driver coverage and prints a preview for each device.
-3. **Review** the preview and source locations. You can also read a local Linux lab with [discovery](/tasks/discover-linux-lab/). Deployment is in development.
+3. **Discover** read-only state on an [enrolled Linux lab target](/tasks/discover-linux-lab/).
+4. **Plan** changes and check drift from [saved snapshots](/tasks/plan-and-drift/).
+
+Controlled deployment, verification, and recovery on qualified devices are in development.
 
 See the [workspace fields](/reference/workspace/) and [available drivers](/reference/platforms/).

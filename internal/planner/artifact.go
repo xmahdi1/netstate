@@ -79,6 +79,7 @@ type PlanRequest struct {
 	ExpiresAt time.Time
 	Schedule  ScheduleResult
 	Native    map[Field][]driver.NativeOperation
+	Proposals []Change
 }
 
 type PlanBinding struct {
@@ -104,14 +105,20 @@ type PlanChange struct {
 	Native      []NativeAction `json:"native,omitempty"`
 }
 
+type PlanProposal struct {
+	Change
+	ValueDigest *PlanDigest `json:"redactedValueDigest,omitempty"`
+}
+
 type PlanReview struct {
-	APIVersion  string       `json:"apiVersion"`
-	Binding     PlanBinding  `json:"binding"`
-	CreatedAt   time.Time    `json:"createdAt"`
-	ExpiresAt   time.Time    `json:"expiresAt"`
-	PreviewOnly bool         `json:"previewOnly"`
-	Changes     []PlanChange `json:"changes"`
-	Blockers    []Blocker    `json:"blockers"`
+	APIVersion  string         `json:"apiVersion"`
+	Binding     PlanBinding    `json:"binding"`
+	CreatedAt   time.Time      `json:"createdAt"`
+	ExpiresAt   time.Time      `json:"expiresAt"`
+	PreviewOnly bool           `json:"previewOnly"`
+	Changes     []PlanChange   `json:"changes"`
+	Proposals   []PlanProposal `json:"proposals,omitempty"`
+	Blockers    []Blocker      `json:"blockers"`
 }
 
 type planFile struct {
@@ -132,7 +139,8 @@ func NewPlanArtifact(key PlanKey, request PlanRequest) (PlanArtifact, error) {
 		return PlanArtifact{}, err
 	}
 	if request.CreatedAt.IsZero() || !request.ExpiresAt.After(request.CreatedAt) ||
-		len(request.Schedule.Blockers) != 0 && len(request.Schedule.Changes) != 0 {
+		len(request.Schedule.Blockers) != 0 && len(request.Schedule.Changes) != 0 ||
+		len(request.Proposals) != 0 && len(request.Schedule.Blockers) == 0 {
 		return PlanArtifact{}, ErrInvalidPlan
 	}
 	for _, target := range binding.Targets {
@@ -143,6 +151,10 @@ func NewPlanArtifact(key PlanKey, request PlanRequest) (PlanArtifact, error) {
 		}
 	}
 	changes, err := planChanges(key, binding, request.Schedule.Changes, request.Native)
+	if err != nil {
+		return PlanArtifact{}, err
+	}
+	proposals, err := planProposals(key, binding, request.Proposals)
 	if err != nil {
 		return PlanArtifact{}, err
 	}
@@ -160,7 +172,7 @@ func NewPlanArtifact(key PlanKey, request PlanRequest) (PlanArtifact, error) {
 	})
 	review := PlanReview{
 		APIVersion: planVersion, Binding: binding, CreatedAt: request.CreatedAt.UTC(),
-		ExpiresAt: request.ExpiresAt.UTC(), PreviewOnly: true, Changes: changes, Blockers: blockers,
+		ExpiresAt: request.ExpiresAt.UTC(), PreviewOnly: true, Changes: changes, Proposals: proposals, Blockers: blockers,
 	}
 	data, err := canonicalPlanJSON(review)
 	if err != nil {
@@ -312,17 +324,12 @@ func planChanges(key PlanKey, binding PlanBinding, schedule []ScheduledChange, o
 			}
 		}
 		seen[step.Field] = true
-		entry := PlanChange{ScheduledChange: step}
-		if privateReviewField(step.Name) {
-			content, err := canonicalPlanJSON(change)
-			if err != nil {
-				return nil, err
-			}
-			commitment := commitPlanValue(key, "redacted-change", content)
-			clear(content)
-			entry.Before, entry.After = nil, nil
-			entry.ValueDigest = &commitment
+		public, digest, err := redactPlanChange(key, change)
+		if err != nil {
+			return nil, err
 		}
+		step.Change = public
+		entry := PlanChange{ScheduledChange: step, ValueDigest: digest}
 		for _, operation := range operations[step.Field] {
 			action, err := summarizeNative(key, step.Field, operation)
 			if err != nil {
@@ -338,6 +345,38 @@ func planChanges(key PlanKey, binding PlanBinding, schedule []ScheduledChange, o
 		}
 	}
 	return changes, nil
+}
+
+func planProposals(key PlanKey, binding PlanBinding, candidates []Change) ([]PlanProposal, error) {
+	changes := slices.Clone(candidates)
+	slices.SortFunc(changes, func(a, b Change) int { return compareField(a.Field, b.Field) })
+	proposals := make([]PlanProposal, 0, len(changes))
+	for i, candidate := range changes {
+		change, ok := normalizeChange(binding.Workspace.Name, candidate)
+		if !ok || !planFieldAllowed(binding, candidate.Field) || (i > 0 && changes[i-1].Field == candidate.Field) {
+			return nil, ErrInvalidPlan
+		}
+		public, digest, err := redactPlanChange(key, change)
+		if err != nil {
+			return nil, err
+		}
+		proposals = append(proposals, PlanProposal{Change: public, ValueDigest: digest})
+	}
+	return proposals, nil
+}
+
+func redactPlanChange(key PlanKey, change Change) (Change, *PlanDigest, error) {
+	if !privateReviewField(change.Name) {
+		return change, nil, nil
+	}
+	content, err := canonicalPlanJSON(change)
+	if err != nil {
+		return Change{}, nil, err
+	}
+	digest := commitPlanValue(key, "redacted-change", content)
+	clear(content)
+	change.Before, change.After = nil, nil
+	return change, &digest, nil
 }
 
 func summarizeNative(key PlanKey, field Field, operation driver.NativeOperation) (NativeAction, error) {

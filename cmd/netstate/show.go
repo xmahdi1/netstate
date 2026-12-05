@@ -80,6 +80,9 @@ func printPlan(out io.Writer, view app.PlanView) error {
 	fmt.Fprintf(&text, "Plan %x\n", view.ID[:])
 	fmt.Fprintf(&text, "Workspace %s, expires %s\n", view.Plan.Binding.Workspace.Name, view.Plan.ExpiresAt.Format(time.RFC3339))
 	fmt.Fprintln(&text, "Preview only.")
+	if view.SavedPath != "" {
+		fmt.Fprintf(&text, "Wrote %s\n", view.SavedPath)
+	}
 	if view.Expired {
 		fmt.Fprintln(&text, "This plan has expired. Create a fresh plan.")
 	}
@@ -88,16 +91,7 @@ func printPlan(out io.Writer, view app.PlanView) error {
 	}
 	for _, change := range view.Plan.Changes {
 		fmt.Fprintf(&text, "%s %s (%s, %s)\n", change.Kind, fieldLabel(change.Field), change.Risk, change.RiskReason)
-		if change.ValueDigest != nil {
-			fmt.Fprintln(&text, "  Value redacted.")
-		} else {
-			if len(change.Before) != 0 {
-				fmt.Fprintf(&text, "  Before %s\n", change.Before)
-			}
-			if len(change.After) != 0 {
-				fmt.Fprintf(&text, "  After %s\n", change.After)
-			}
-		}
+		printPlanValues(&text, change.Change, change.ValueDigest != nil)
 		for _, dependency := range change.DependsOn {
 			fmt.Fprintf(&text, "  Requires %s\n", fieldLabel(dependency))
 		}
@@ -105,11 +99,28 @@ func printPlan(out io.Writer, view app.PlanView) error {
 			fmt.Fprintf(&text, "  Native action %s\n", action.Kind)
 		}
 	}
+	for _, proposal := range view.Plan.Proposals {
+		fmt.Fprintf(&text, "Proposed %s %s\n", proposal.Kind, fieldLabel(proposal.Field))
+		printPlanValues(&text, proposal.Change, proposal.ValueDigest != nil)
+	}
 	for _, blocker := range view.Plan.Blockers {
 		fmt.Fprintf(&text, "Blocked %s (%s)\n", fieldLabel(blocker.Field), blocker.Code)
 	}
 	_, err := io.WriteString(out, text.String())
 	return err
+}
+
+func printPlanValues(text *strings.Builder, change planner.Change, redacted bool) {
+	if redacted {
+		fmt.Fprintln(text, "  Value redacted.")
+		return
+	}
+	if len(change.Before) != 0 {
+		fmt.Fprintf(text, "  Before %s\n", change.Before)
+	}
+	if len(change.After) != 0 {
+		fmt.Fprintf(text, "  After %s\n", change.After)
+	}
 }
 
 func printSnapshot(out io.Writer, view app.SnapshotView) error {

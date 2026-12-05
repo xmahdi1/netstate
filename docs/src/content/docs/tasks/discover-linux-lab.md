@@ -58,6 +58,8 @@ exit
 
 Leaving the shell removes the lab namespace and link. The local snapshot stays in the state directory.
 
+You can [review a plan and drift](/tasks/plan-and-drift/) from this snapshot before you exit.
+
 ## FRRouting static routes
 
 For route discovery, enter the router's namespace in the [open routing lab](https://github.com/xmahdi1/netstate/tree/main/labs/open). Set `feature` to `static-route` and include `prefix` on each resource. Choose the exact prefix assigned to the logical route name.

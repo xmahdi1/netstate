@@ -37,3 +37,4 @@
 - Added versioned plan previews with stable IDs, tamper checks, and input freshness checks.
 - Added `show` for reviewing saved plans and observation snapshots in text or JSON.
 - Added `discover` for explicitly enrolled Linux lab interfaces and FRRouting static routes.
+- Added `plan` and `drift` from saved observations, with exportable plan previews and errors for missing or stale snapshots.

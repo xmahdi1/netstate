@@ -21,6 +21,7 @@ type PlanView struct {
 	APIVersion string             `json:"apiVersion"`
 	ID         planner.PlanDigest `json:"id"`
 	Expired    bool               `json:"expired"`
+	SavedPath  string             `json:"savedPath,omitempty"`
 	Plan       planner.PlanReview `json:"plan"`
 }
 

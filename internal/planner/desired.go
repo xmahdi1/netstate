@@ -45,7 +45,7 @@ func requestedFields(request DiffRequest) ([]requestField, error) {
 	index := indexDesired(desired)
 	fields := make([]requestField, 0, len(declared))
 	for field := range declared {
-		value, valid := index.value(field)
+		value, valid := index.normalized(field)
 		if !valid || deletes[field] && value != nil {
 			return nil, ErrInvalidScope
 		}
@@ -53,21 +53,22 @@ func requestedFields(request DiffRequest) ([]requestField, error) {
 		if value == nil && !remove && !authoritative {
 			continue
 		}
-		var data json.RawMessage
-		if value != nil {
-			data, err = json.Marshal(value)
-			if err != nil {
-				return nil, ErrInvalidScope
-			}
-			data, valid = normalizeValue(field, data)
-			if !valid {
-				return nil, ErrInvalidScope
-			}
-		}
-		fields = append(fields, requestField{Field: field, desired: data, remove: remove})
+		fields = append(fields, requestField{Field: field, desired: value, remove: remove})
 	}
 	slices.SortFunc(fields, func(a, b requestField) int { return compareField(a.Field, b.Field) })
 	return fields, nil
+}
+
+func (d desiredIndex) normalized(field Field) (json.RawMessage, bool) {
+	value, valid := d.value(field)
+	if value == nil || !valid {
+		return nil, valid
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return nil, false
+	}
+	return normalizeValue(field, data)
 }
 
 func scopeFields(scope []intent.ManagedResourceFields, inventory map[intent.ResourceID]intent.CanonicalDevice, workspace intent.Name) (map[Field]bool, error) {
