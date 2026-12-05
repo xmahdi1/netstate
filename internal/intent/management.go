@@ -130,10 +130,8 @@ func resolveManagedFields(workspace Name, target ManagementTarget, devices map[R
 	if err != nil {
 		return ManagedResourceFields{}, err
 	}
-	var supported []ManagedField
 	switch target.Resource.Kind {
 	case InterfaceKind:
-		supported = []ManagedField{"adminState", "description", "ipv4", "mtu", "switching"}
 		if target.Resource.Scope != "" {
 			return ManagedResourceFields{}, errors.New("omit resource.scope for interfaces. The device supplies the scope")
 		}
@@ -141,10 +139,7 @@ func resolveManagedFields(workspace Name, target ManagementTarget, devices map[R
 			return ManagedResourceFields{}, fmt.Errorf("unknown interface %q on device %q", target.Resource.Name, device.Name)
 		}
 		target.Resource.Scope = device.Scope
-	case SegmentKind:
-		supported = []ManagedField{"vlanId"}
-	case StaticRouteKind:
-		supported = []ManagedField{"destination", "nextHop", "egress", "routingContext"}
+	case SegmentKind, StaticRouteKind:
 	default:
 		return ManagedResourceFields{}, fmt.Errorf("unsupported managed resource kind %q", target.Resource.Kind)
 	}
@@ -162,7 +157,7 @@ func resolveManagedFields(workspace Name, target ManagementTarget, devices map[R
 	fields := slices.Clone(target.Fields)
 	slices.Sort(fields)
 	for i, field := range fields {
-		if !slices.Contains(supported, field) {
+		if !SupportsManagedField(target.Resource.Kind, field) {
 			return ManagedResourceFields{}, fmt.Errorf("unsupported managed field %q for %s", field, resource.Kind)
 		}
 		if i > 0 && fields[i-1] == field {
@@ -170,6 +165,20 @@ func resolveManagedFields(workspace Name, target ManagementTarget, devices map[R
 		}
 	}
 	return ManagedResourceFields{Device: device, Resource: resource, Fields: fields}, nil
+}
+
+// SupportsManagedField reports whether the canonical model manages a field.
+func SupportsManagedField(kind Kind, field ManagedField) bool {
+	switch kind {
+	case InterfaceKind:
+		return slices.Contains([]ManagedField{"adminState", "description", "ipv4", "mtu", "switching"}, field)
+	case SegmentKind:
+		return field == "vlanId"
+	case StaticRouteKind:
+		return slices.Contains([]ManagedField{"destination", "nextHop", "egress", "routingContext"}, field)
+	default:
+		return false
+	}
 }
 
 func compareManagedFields(a, b ManagedResourceFields) int {

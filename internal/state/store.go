@@ -1,4 +1,4 @@
-// Package state stores local workspace metadata in SQLite.
+// Package state stores local workspace records in SQLite.
 package state
 
 import (
@@ -29,6 +29,9 @@ var (
 	ErrInvalidRecord       = errors.New("invalid state record")
 	ErrNotFound            = errors.New("state record not found")
 	ErrConflict            = errors.New("state record conflicts with an existing record")
+	ErrSnapshotKey         = errors.New("snapshot key unavailable or unable to decrypt snapshot")
+	ErrInvalidApproval     = errors.New("adoption approval does not match the proposal")
+	ErrUnobservedField     = errors.New("adoption requires a present observation for every requested field")
 )
 
 // Store holds the single writer lock for its workspace directory until Close.

@@ -30,3 +30,4 @@
 - Added read-only observation of configured IPv4 static routes in the default FRRouting context.
 - Added read-only SR Linux interface observation over verified gNMI.
 - Added read-only observation of SR Linux IPv4 static routes in the default network instance.
+- Added encrypted discovery snapshots and approval records for adopting observed fields.

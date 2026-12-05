@@ -18,7 +18,10 @@ var identitySchema string
 //go:embed migrations/002_metadata.sql
 var metadataSchema string
 
-var migrations = [...]string{identitySchema, metadataSchema}
+//go:embed migrations/003_observation_adoption.sql
+var observationSchema string
+
+var migrations = [...]string{identitySchema, metadataSchema, observationSchema}
 
 func migrate(ctx context.Context, db *sql.DB, workspace intent.Name, fresh bool) error {
 	tx, err := db.BeginTx(ctx, nil)
@@ -85,7 +88,11 @@ func migrate(ctx context.Context, db *sql.DB, workspace intent.Name, fresh bool)
 func checkTables(ctx context.Context, tx *sql.Tx, version int) error {
 	query := "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('workspace', 'resource')"
 	want := 2
-	if version >= 2 {
+	switch {
+	case version >= 3:
+		query = "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('workspace', 'resource', 'snapshot', 'ownership', 'plan', 'observation_payload', 'adoption')"
+		want = 7
+	case version == 2:
 		query = "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('workspace', 'resource', 'snapshot', 'ownership', 'plan')"
 		want = 5
 	}

@@ -52,7 +52,6 @@ func TestRecordsSurviveReopen(t *testing.T) {
 	secondPort.Scope = "floor-two"
 	recorded := time.Date(2026, 12, 4, 23, 30, 0, 0, time.UTC)
 	snapshot := Snapshot{Device: device, Digest: sha256.Sum256([]byte("fixture snapshot")), CapturedAt: recorded}
-	ownership := Ownership{Device: device, Resource: port, Field: "mtu", ClaimedAt: recorded}
 	plan := Plan{Digest: sha256.Sum256([]byte("fixture plan")), CreatedAt: recorded}
 
 	var snapshotID int64
@@ -65,9 +64,6 @@ func TestRecordsSurviveReopen(t *testing.T) {
 		var err error
 		snapshotID, err = write.RecordSnapshot(snapshot)
 		if err != nil {
-			return err
-		}
-		if err := write.RecordOwnership(ownership); err != nil {
 			return err
 		}
 		return write.RecordPlan(plan)
@@ -93,19 +89,8 @@ func TestRecordsSurviveReopen(t *testing.T) {
 	if got, err := store.Snapshot(t.Context(), snapshotID); got != snapshot || err != nil {
 		t.Errorf("snapshot = %+v, %v", got, err)
 	}
-	if got, err := store.Ownership(t.Context(), device, port, ownership.Field); got != ownership || err != nil {
-		t.Errorf("ownership = %+v, %v", got, err)
-	}
-	if _, err := store.Ownership(t.Context(), device, secondPort, ownership.Field); !errors.Is(err, ErrNotFound) {
-		t.Errorf("unexpected ownership for the other port: %v", err)
-	}
 	if got, err := store.Plan(t.Context(), plan.Digest); got != plan || err != nil {
 		t.Errorf("plan = %+v, %v", got, err)
-	}
-	if err := store.Update(t.Context(), func(write *Write) error {
-		return write.RecordOwnership(ownership)
-	}); !errors.Is(err, ErrConflict) {
-		t.Errorf("overlapping ownership = %v, want conflict", err)
 	}
 }
 

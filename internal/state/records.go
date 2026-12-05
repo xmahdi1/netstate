@@ -24,6 +24,7 @@ type Ownership struct {
 	Resource  intent.ResourceID
 	Field     intent.ManagedField
 	ClaimedAt time.Time
+	Adoption  Digest // Zero for a claim that predates adoption auditing.
 }
 
 type Plan struct {
@@ -64,7 +65,7 @@ func (w *Write) RecordSnapshot(snapshot Snapshot) (int64, error) {
 	return result.LastInsertId()
 }
 
-func (w *Write) RecordOwnership(claim Ownership) error {
+func (w *Write) recordOwnership(claim Ownership) error {
 	target, err := deviceKey(w.workspace, claim.Device)
 	if err != nil {
 		return err
@@ -77,8 +78,8 @@ func (w *Write) RecordOwnership(claim Ownership) error {
 	if err != nil || claim.Field == "" {
 		return ErrInvalidRecord
 	}
-	_, err = w.tx.ExecContext(w.ctx, "INSERT INTO ownership (device, resource, field, claimed_at) VALUES (?, ?, ?, ?)",
-		target, resource, claim.Field, claimed)
+	_, err = w.tx.ExecContext(w.ctx, "INSERT INTO ownership (device, resource, field, claimed_at, adoption_digest) VALUES (?, ?, ?, ?, ?)",
+		target, resource, claim.Field, claimed, claim.Adoption[:])
 	return classify(err)
 }
 
@@ -106,7 +107,6 @@ func (s *Store) HasResource(ctx context.Context, id intent.ResourceID) (bool, er
 func (s *Store) Snapshot(ctx context.Context, id int64) (Snapshot, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	var metadata Snapshot
 	var device, captured string
 	var digest []byte
 	err := s.db.QueryRowContext(ctx, "SELECT device, digest, captured_at FROM snapshot WHERE id = ?", id).
@@ -114,9 +114,17 @@ func (s *Store) Snapshot(ctx context.Context, id int64) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, classify(err)
 	}
+	return snapshotMetadata(s.workspace, device, digest, captured)
+}
+
+func snapshotMetadata(workspace intent.Name, device string, digest []byte, captured string) (Snapshot, error) {
+	var metadata Snapshot
 	if len(digest) != len(metadata.Digest) ||
 		json.Unmarshal([]byte(device), &metadata.Device) != nil ||
 		metadata.CapturedAt.UnmarshalText([]byte(captured)) != nil {
+		return Snapshot{}, ErrCorrupt
+	}
+	if key, err := deviceKey(workspace, metadata.Device); err != nil || key != device || metadata.CapturedAt.IsZero() {
 		return Snapshot{}, ErrCorrupt
 	}
 	copy(metadata.Digest[:], digest)
@@ -135,15 +143,18 @@ func (s *Store) Ownership(ctx context.Context, device, resource intent.ResourceI
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var claimed string
-	err = s.db.QueryRowContext(ctx, "SELECT claimed_at FROM ownership WHERE device = ? AND resource = ? AND field = ?",
-		target, key, field).Scan(&claimed)
+	var adoption []byte
+	err = s.db.QueryRowContext(ctx, "SELECT claimed_at, adoption_digest FROM ownership WHERE device = ? AND resource = ? AND field = ?",
+		target, key, field).Scan(&claimed, &adoption)
 	if err != nil {
 		return Ownership{}, classify(err)
 	}
 	metadata := Ownership{Device: device, Resource: resource, Field: field}
-	if err := metadata.ClaimedAt.UnmarshalText([]byte(claimed)); err != nil {
+	if err := metadata.ClaimedAt.UnmarshalText([]byte(claimed)); err != nil ||
+		(adoption != nil && len(adoption) != len(metadata.Adoption)) {
 		return Ownership{}, ErrCorrupt
 	}
+	copy(metadata.Adoption[:], adoption)
 	return metadata, nil
 }
 
