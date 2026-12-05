@@ -10,6 +10,7 @@ import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"io"
 	"slices"
 	"time"
 
@@ -188,6 +189,15 @@ func (artifact PlanArtifact) Review() (PlanReview, error) {
 	return review, nil
 }
 
+// ReadPlanArtifact bounds input before verifying the file's contents.
+func ReadPlanArtifact(reader io.Reader, expected PlanDigest) (PlanArtifact, error) {
+	data, err := io.ReadAll(io.LimitReader(reader, maxPlanSize+(1<<10)+1))
+	if err != nil {
+		return PlanArtifact{}, err
+	}
+	return OpenPlanArtifact(data, expected)
+}
+
 // OpenPlanArtifact checks the serialized plan against a digest obtained from
 // trusted state or the review decision. The file's ID alone conveys no trust.
 func OpenPlanArtifact(data []byte, expected PlanDigest) (PlanArtifact, error) {
@@ -303,7 +313,7 @@ func planChanges(key PlanKey, binding PlanBinding, schedule []ScheduledChange, o
 		}
 		seen[step.Field] = true
 		entry := PlanChange{ScheduledChange: step}
-		if step.Name == "description" || step.Name == "egress" {
+		if privateReviewField(step.Name) {
 			content, err := canonicalPlanJSON(change)
 			if err != nil {
 				return nil, err

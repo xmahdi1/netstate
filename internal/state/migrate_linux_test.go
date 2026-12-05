@@ -65,6 +65,40 @@ func TestMigrationPreservesExistingIDs(t *testing.T) {
 	openTestStore(t, dir)
 }
 
+func TestReadOnlyOpenDoesNotUpgradeOrAllowWrites(t *testing.T) {
+	dir := privateTestDirectory(t)
+	prepareVersionOne(t, dir, resource(intent.DeviceKind, "existing"))
+	path := filepath.Join(dir, databaseName)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if store, err := OpenReadOnly(t.Context(), dir, workspace); !errors.Is(err, ErrUnsupportedVersion) {
+		if store != nil {
+			store.Close()
+		}
+		t.Fatalf("read-only legacy open returned %v", err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("read-only open changed the legacy database: %v", err)
+	}
+	if err := openTestStore(t, dir).Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenReadOnly(t.Context(), dir, workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Update(t.Context(), func(*Write) error {
+		t.Fatal("read-only update ran the write callback")
+		return nil
+	}); !errors.Is(err, ErrReadOnly) {
+		t.Fatalf("read-only update returned %v", err)
+	}
+}
+
 func TestFailedMigrationLeavesPreviousSchema(t *testing.T) {
 	dir := privateTestDirectory(t)
 	device := resource(intent.DeviceKind, "existing")

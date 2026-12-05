@@ -12,6 +12,8 @@ The examples use the `netstate` executable. If you built it in the repository as
 | `netstate compile [-f FILE] [--out DIR]` | Print provisional, offline config previews. `--out` also writes `DIR/compile.json`. |
 | `netstate generate` | Same as `compile`, with the same options. |
 | `netstate schema` | Print the JSON Schema for one intent document. |
+| `netstate show --id ID FILE` | Verify and display a saved plan. |
+| `netstate show --snapshot ID` | Read a saved observation from existing workspace state. |
 | `netstate version` | Print the build version. `--version` also works. |
 
 ## Options
@@ -20,7 +22,7 @@ The examples use the `netstate` executable. If you built it in the repository as
 |---|---|---|
 | `-f FILE` | `validate`, `compile`, `generate` | `netstate.yaml` |
 | `--out DIR` | `compile`, `generate` | Print to standard output only. |
-| `--format human\|json` | `init`, `validate`, `compile`, `generate` | `human` |
+| `--format human\|json` | `init`, `validate`, `compile`, `generate`, `show` | `human` |
 
 Put flags before positional arguments, for example `netstate init --format json example`. Run `netstate compile --help` for command help.
 
@@ -36,6 +38,25 @@ Compile reports include desired state, the previews, and their source locations.
 
 `init` and `compile --out` refuse to overwrite existing files. They require a filesystem that supports hard links and create files with owner-only permissions.
 
+## Inspect a saved plan or snapshot
+
+Use the plan ID from a trusted record or review decision.
+
+```sh
+netstate show --id "$PLAN_ID" plan.json
+netstate show --format json --id "$PLAN_ID" plan.json
+```
+
+The view lists changes, risks, and blockers. An expired plan remains readable and returns exit code `3`.
+
+To inspect an existing snapshot on Linux, provide its ID, state directory, workspace name, and the 32-byte private key file used to save it.
+
+```sh
+netstate show --snapshot 1 --state-dir ./state --workspace lab --key-file ./snapshot.key
+```
+
+The view shows the capture time and each field's state. An `unknown` field needs a fresh observation. The key file must belong to you and have no group or other permissions.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -43,4 +64,4 @@ Compile reports include desired state, the previews, and their source locations.
 | `0` | Success. |
 | `1` | File operation failed, an internal error occurred, or the command was canceled. |
 | `2` | Invalid arguments, invalid workspace, or an unsupported command or rendering capability. |
-| `3` | Output already exists. Choose a new path or move the existing files. |
+| `3` | Output already exists, the plan expired, or its ID or contents differ from the trusted plan. |
