@@ -2,14 +2,50 @@ package state
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/xmahdi1/netstate/internal/intent"
 )
+
+func TestMigrationPreservesLegacySnapshotAndOwnership(t *testing.T) {
+	dir := privateTestDirectory(t)
+	device := resource(intent.DeviceKind, "existing")
+	port := resource(intent.InterfaceKind, "uplink")
+	prepareVersionOne(t, dir, device)
+	db := rawDatabase(t, dir)
+	execFixture(t, db, metadataSchema)
+	execFixture(t, db, "PRAGMA user_version = 2")
+	deviceID, _ := deviceKey(workspace, device)
+	portID, _ := resourceKey(workspace, port)
+	recorded := time.Date(2026, 12, 4, 23, 30, 0, 0, time.UTC)
+	digest := sha256.Sum256([]byte("legacy metadata"))
+	execFixture(t, db, "INSERT INTO resource (id) VALUES (?)", portID)
+	execFixture(t, db, "INSERT INTO snapshot (id, device, digest, captured_at) VALUES (7, ?, ?, ?)",
+		deviceID, digest[:], recorded.Format(time.RFC3339))
+	execFixture(t, db, "INSERT INTO ownership (device, resource, field, claimed_at) VALUES (?, ?, 'mtu', ?)",
+		deviceID, portID, recorded.Format(time.RFC3339))
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store := openTestStore(t, dir)
+	if got, err := store.Snapshot(t.Context(), 7); err != nil || got != (Snapshot{Device: device, Digest: digest, CapturedAt: recorded}) {
+		t.Fatalf("snapshot = %+v, %v", got, err)
+	}
+	if got, err := store.Ownership(t.Context(), device, port, "mtu"); err != nil ||
+		got != (Ownership{Device: device, Resource: port, Field: "mtu", ClaimedAt: recorded}) {
+		t.Fatalf("legacy ownership = %+v, %v", got, err)
+	}
+	if _, err := store.Observation(t.Context(), 7, fixtureKey); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("metadata-only snapshot returned a payload: %v", err)
+	}
+}
 
 func TestMigrationPreservesExistingIDs(t *testing.T) {
 	dir := privateTestDirectory(t)
