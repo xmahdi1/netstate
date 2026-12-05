@@ -30,6 +30,20 @@
       "evidence": ["linux-frr-contract", "linux-frr-render", "mixed-ipv4"]
     },
     {
+      "driver": "linux.frr",
+      "platform": "linux-netns",
+      "osRelease": "7.0.0-42-generic+iproute2-6.19.0",
+      "feature": "interface",
+      "transport": "local-iproute2",
+      "operation": "discover",
+      "mode": "scoped",
+      "certification": "observed",
+      "result": "pass",
+      "recovery": "not-tested",
+      "coverage": ["admin-state", "mtu", "ipv4-addresses-default-context"],
+      "evidence": ["linux-interface-contract", "linux-interface-lab"]
+    },
+    {
       "driver": "nokia.srlinux",
       "platform": "srlinux-ixr-d3",
       "osRelease": "25.10.5-111",
@@ -70,6 +84,19 @@
       "kind": "lab",
       "path": "docs/compatibility/linux-frr-render.md",
       "checkedOn": "2026-12-04",
+      "result": "pass"
+    },
+    "linux-interface-contract": {
+      "kind": "contract",
+      "path": "internal/drivers/linuxfrr/observe_test.go",
+      "test": "TestNormalizeInterfaceObservation",
+      "checkedOn": "2026-12-05",
+      "result": "pass"
+    },
+    "linux-interface-lab": {
+      "kind": "lab",
+      "path": "docs/compatibility/linux-interface-observation.md",
+      "checkedOn": "2026-12-05",
       "result": "pass"
     },
     "mixed-ipv4": {

@@ -202,7 +202,8 @@ func readError(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	for _, safe := range []error{context.Canceled, context.DeadlineExceeded, ErrDenied, driver.ErrUnknownState} {
+	for _, safe := range []error{context.Canceled, context.DeadlineExceeded, ErrDenied, ErrIdentityMismatch,
+		ErrInvalidObservation, driver.ErrUnknownState, driver.ErrUnsupportedFeature} {
 		if errors.Is(err, safe) {
 			return safe
 		}

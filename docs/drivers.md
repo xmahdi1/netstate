@@ -10,9 +10,9 @@ The reference platforms' tested feature subsets and evidence are listed in the [
 
 `Observer`, `Planner`, `Executor`, `Verifier`, and `Recoverer` are optional contracts. Observations distinguish unknown values from confirmed absence. Planners translate semantic changes into structured operations without connecting to devices. Execution and recovery require separate capabilities and approved operations. If a write may have happened, the result must report uncertainty so the engine can reconcile before trying again.
 
-`example.mock` renders a synthetic device-name preview for platform `mock`, release `fixture-v1`, transport `offline`, and scoped mode. It reports unknown device state. NetState currently has no live device drivers.
+`example.mock` renders a synthetic device-name preview for platform `mock`, release `fixture-v1`, transport `offline`, and scoped mode. It reports unknown device state.
 
-`linux.frr` renders Linux interface settings and FRRouting IPv4 static routes for its qualified offline profile. [Linux/FRRouting coverage](compatibility/linux-frr-render.md)
+`linux.frr` renders Linux interface settings and FRRouting IPv4 static routes for its qualified offline profile. Its local Linux discovery profile observes administrative state, MTU, and IPv4 addresses on bound interfaces. [Linux/FRRouting rendering](compatibility/linux-frr-render.md), [Linux interface observation](compatibility/linux-interface-observation.md)
 
 `nokia.srlinux` renders IPv4 interface and static route configuration for the 7220 IXR-D3 lab on the pinned SR Linux release. [SR Linux coverage](compatibility/srlinux-render.md)
 
