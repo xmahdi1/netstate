@@ -84,6 +84,20 @@
       "recovery": "not-tested",
       "coverage": ["ipv4-default-context", "direct-ipv4-gateway", "unambiguous-connected-egress"],
       "evidence": ["srlinux-contract", "srlinux-render", "mixed-ipv4"]
+    },
+    {
+      "driver": "nokia.srlinux",
+      "platform": "srlinux-ixr-d3",
+      "osRelease": "25.10.5-111",
+      "feature": "interface",
+      "transport": "gnmi-tls",
+      "operation": "discover",
+      "mode": "scoped",
+      "certification": "observed",
+      "result": "pass",
+      "recovery": "not-tested",
+      "coverage": ["admin-state", "untagged-ethernet-subinterface-0", "ipv4-addresses-default-context"],
+      "evidence": ["srlinux-interface-contract", "srlinux-interface-lab"]
     }
   ],
   "evidence": {
@@ -138,6 +152,20 @@
       "test": "TestSRLinuxRenderContract",
       "checkedOn": "2026-12-04",
       "result": "pass"
+    },
+    "srlinux-interface-contract": {
+      "kind": "contract",
+      "path": "internal/drivers/srlinux/observe_test.go",
+      "test": "TestNormalizeSRLinuxInterface",
+      "checkedOn": "2026-12-05",
+      "result": "pass"
+    },
+    "srlinux-interface-lab": {
+      "kind": "lab",
+      "path": "docs/compatibility/srlinux-interface-observation.md",
+      "checkedOn": "2026-12-05",
+      "result": "pass",
+      "image": "ghcr.io/nokia/srlinux@sha256:f3b5223966f53a4d0f719736d6e2623eba8b861bed2ad1d0fdc78cab75c54a1d"
     },
     "srlinux-render": {
       "kind": "lab",
