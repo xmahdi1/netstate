@@ -31,3 +31,4 @@
 - Added read-only SR Linux interface observation over verified gNMI.
 - Added read-only observation of SR Linux IPv4 static routes in the default network instance.
 - Added encrypted discovery snapshots and approval records for adopting observed fields.
+- Added scoped field diffs that compare desired intent, saved observations, and approved ownership.
