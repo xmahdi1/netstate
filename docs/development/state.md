@@ -1,6 +1,8 @@
 # Local workspace state
 
-The local state store uses SQLite on Linux. It keeps workspace IDs, encrypted discovery snapshots, ownership, approval records, and plan metadata. [State architecture decision](adr/004-state-and-workspace-writers.md)
+This page describes internal Go APIs. The current CLI exposes offline workspace commands. See the [CLI reference](../cli.md).
+
+The local state store uses SQLite on Linux. It keeps workspace IDs, encrypted discovery snapshots, ownership, approval records, and plan metadata. [State architecture decision](../adr/004-state-and-workspace-writers.md)
 
 ## State directory
 

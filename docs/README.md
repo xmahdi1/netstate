@@ -1,19 +1,13 @@
-# Documentation
+# NetState docs
 
-The [architecture decision record index](adr/README.md) is the entry point for reviewed technical decisions. See [Contributing](../CONTRIBUTING.md) for build and verification commands.
+- [Getting started](getting-started.md) walks you through building the CLI and creating a workspace.
+- [CLI reference](cli.md) lists commands, options, output, and exit codes.
+- [Workspace files](intent.md) explains the YAML structure and shows interface and route examples.
+- [Platform drivers](drivers.md) lists the available previews and links to the supported release profiles.
 
-See [Intent documents](intent.md) for the experimental workspace and device format.
+## Try a lab
 
-See [Drivers](drivers.md) for the built-in renderer profiles and registry.
+- [Mixed IPv4 routing](../labs/mixed/README.md) shows how to use one workspace to preview config for Linux/FRRouting and Nokia SR Linux, then load it manually in an isolated lab.
+- [Linux and FRRouting](../labs/open/README.md) shows how to run a routing and VLAN lab in disposable Linux namespaces.
 
-See [Local workspace state](state.md) for SQLite storage, migrations and backup procedures.
-
-See [Scoped diff](scoped-diff.md) for ownership scope, authoritative boundaries, and change previews.
-
-The [compatibility matrix](compatibility/README.md) records tested features by platform release and operation.
-
-Run the [Linux and FRRouting lab](../labs/open/README.md) to check routing, VLAN isolation and recovery in disposable namespaces.
-
-The [mixed IPv4 routing lab](../labs/mixed/README.md) compiles one workspace for both Linux/FRRouting and Nokia SR Linux.
-
-See the [SR Linux transport evaluation](compatibility/srlinux-transports.md) for tested management interfaces and the [SR Linux renderer evidence](compatibility/srlinux-render.md) for the routed IPv4 lab.
+[Contributor documentation](../CONTRIBUTING.md#development-reference)

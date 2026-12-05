@@ -12,4 +12,14 @@ The FRR sockets in this lab use local OS permissions. The NetState adapter issue
 
 ## Lab check
 
-The [open lab observation check](../../labs/open/README.md#verify-static-route-observation) compared the driver output with independent FRRouting configuration and Linux kernel readback. The configured route matched while its egress was up and after the kernel withdrew it. A route learned from the second router over RIP stayed unknown as a configured static route. An unused prefix was confirmed absent. The lab also verified denial for an unbound route, rejection of a mismatched daemon identity and an error for an unavailable socket.
+The observation check compared the driver output with independent FRRouting configuration and Linux kernel readback. The configured route matched while its egress was up and after the kernel withdrew it. A route learned from the second router over RIP stayed unknown as a configured static route. An unused prefix was confirmed absent. The lab also verified denial for an unbound route, rejection of a mismatched daemon identity and an error for an unavailable socket.
+
+## Reproduce the observation check
+
+Build the driver test binary and run the observation check on the qualified host. The open lab starts two routers, programs an IPv4 static route, and advertises a different prefix with RIP. The test compares read-only NetState observations with FRRouting configuration and kernel state before and after the static route's egress goes down.
+
+```sh
+mkdir -p bin
+go test -c -o bin/linuxfrr-observation.test ./internal/drivers/linuxfrr
+sudo ./labs/open/run.sh observe bin/linuxfrr-observation.test
+```

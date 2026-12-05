@@ -58,3 +58,11 @@ On Linux, `make release-preview` creates and verifies local archives and SHA-256
 GitHub manages CodeQL through the repository's default code scanning setup. The security workflow runs Go vulnerability scanning.
 
 Use synthetic network examples and scrub logs before posting them. Keep credentials, private addresses tied to real environments, device configurations, and operational inventories out of commits, issues, and pull requests.
+
+## Development reference
+
+- [Architecture decisions](docs/adr/README.md)
+- [Driver contracts](docs/development/drivers.md)
+- [Local state and adoption](docs/development/state.md)
+- [Semantic diff internals](docs/development/scoped-diff.md)
+- [Compatibility matrix and lab evidence](docs/compatibility/README.md)
