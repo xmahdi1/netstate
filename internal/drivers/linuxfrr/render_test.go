@@ -95,13 +95,15 @@ func TestLinuxFRRDeclaresOnlyScopedRenderAndDiscovery(t *testing.T) {
 		switch {
 		case entry.Operation == driver.OperationRender && entry.Transport == driver.TransportOffline && entry.Mode == intent.ModeScoped:
 			render++
-		case entry.Operation == driver.OperationDiscover && entry.Transport == "local-iproute2" && entry.Mode == intent.ModeScoped:
+		case entry.Operation == driver.OperationDiscover && entry.Mode == intent.ModeScoped &&
+			(entry.Transport == "local-iproute2" && entry.Feature == driver.FeatureInterface ||
+				entry.Transport == "local-frr-vty" && entry.Feature == driver.FeatureStaticRoute):
 			discover++
 		default:
 			t.Errorf("unexpected capability: %+v", entry)
 		}
 	}
-	if render != 2 || discover != 1 {
+	if render != 2 || discover != 2 {
 		t.Fatalf("got %d render and %d discovery entries", render, discover)
 	}
 }

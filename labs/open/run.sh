@@ -8,20 +8,24 @@ fail() {
 
 if [[ ${1:-} != --inside ]]; then
     mode=${1:-test}
-    report=
+    input=
     case "$mode" in
         test|shell) [[ $# -le 1 ]] || fail 'Usage: run.sh [test|shell|render REPORT]' ;;
         render)
             [[ $# -eq 2 && -f $2 ]] || fail 'Usage: run.sh render REPORT'
-            report=$(realpath -- "$2")
+            input=$(realpath -- "$2")
             ;;
-        *) fail 'Usage: run.sh [test|shell|render REPORT]' ;;
+        observe)
+            [[ $# -eq 2 && -f $2 && -x $2 ]] || fail 'Usage: run.sh observe TEST_BINARY'
+            input=$(realpath -- "$2")
+            ;;
+        *) fail 'Usage: run.sh [test|shell|render REPORT|observe TEST_BINARY]' ;;
     esac
     [[ $EUID -eq 0 ]] || fail 'Run as root on the disposable Linux lab host.'
     [[ $mode != shell || -t 0 ]] || fail 'Shell mode requires a terminal.'
     script=$(readlink -f -- "${BASH_SOURCE[0]}")
     exec unshare --mount --net --pid --fork --mount-proc --kill-child --propagation private \
-        bash "$script" --inside "$mode" "$(readlink /proc/self/ns/net)" "$(readlink /proc/self/ns/mnt)" "$report"
+        bash "$script" --inside "$mode" "$(readlink /proc/self/ns/net)" "$(readlink /proc/self/ns/mnt)" "$input"
 fi
 
 # Check isolation before touching interfaces or runtime directories.
@@ -38,6 +42,9 @@ for dependency in ip bridge ping sysctl timeout zebra mgmtd staticd vtysh; do
 done
 if [[ $2 == render ]]; then
     command -v jq >/dev/null || fail 'The render check requires jq.'
+fi
+if [[ $2 == observe ]]; then
+    command -v ripd >/dev/null || fail 'The observation check requires ripd.'
 fi
 if [[ ! -d /etc/frr || ! -d /var/lib/frr ]] || ! getent passwd frr >/dev/null; then
     fail 'Install the FRRouting package with its service account and directories.'
@@ -97,11 +104,15 @@ frr_cli() {
 
 start_frr() {
     local router=$1 daemon pid
+    local -a daemons=(mgmtd zebra staticd)
+    if [[ $2 == observe ]]; then
+        daemons+=(ripd)
+    fi
     install -d -o frr -g frr -m 0750 "/run/frr/$router"
     install -d -m 0755 "/etc/frr/$router"
     install -m 0644 /dev/null "/etc/frr/$router/vtysh.conf"
     install -m 0644 /dev/null "/etc/frr/$router/frr.conf"
-    for daemon in mgmtd zebra staticd; do
+    for daemon in "${daemons[@]}"; do
         ip netns exec "$router" "$daemon" -N "$router" -P 0 --limit-fds 256 --log stdout \
             >"/run/frr/$router/$daemon.log" 2>&1 &
         pid=$!
@@ -192,13 +203,29 @@ address operator mgmt-b 198.18.2.1/30
 address router-b mgmt 198.18.2.2/30
 for router in router-a router-b; do
     ip netns exec "$router" sysctl -q -w net.ipv4.ip_forward=1
-    start_frr "$router"
+    start_frr "$router" "$2"
 done
 
 expect_blocked client-a 198.51.100.10
 if [[ $2 == render ]]; then
     load_rendered_preview router-a 203.0.113.1/30 198.51.100.0/24 203.0.113.2 "$5"
     load_rendered_preview router-b 203.0.113.2/30 192.0.2.0/24 203.0.113.1 "$5"
+elif [[ $2 == observe ]]; then
+    frr_cli router-a -c 'configure terminal' -c 'ip route 198.51.100.0/24 203.0.113.2 transit'
+    ip -n router-b link add advertised type dummy
+    ip -n router-b address add 198.18.30.1/24 dev advertised
+    ip -n router-b link set dev advertised up
+    frr_cli router-a -c 'configure terminal' -c 'router rip' -c 'network transit'
+    frr_cli router-b -c 'configure terminal' -c 'router rip' -c 'network transit' -c 'redistribute connected'
+    wait_for has_static_route router-a 198.51.100.0/24 203.0.113.2 || fail 'Router A did not install its static route.'
+    for phase in active inactive; do
+        if [[ $phase == inactive ]]; then
+            ip -n router-a link set dev transit down
+        fi
+        ip netns exec router-a env NETSTATE_FRR_OBSERVATION_SOCKET_DIR=/run/frr/router-a NETSTATE_FRR_OBSERVATION_PHASE="$phase" \
+            "$5" -test.run '^TestFRRStaticRouteObservationLab$' -test.timeout=50s -test.v
+    done
+    exit
 else
     frr_cli router-a -c 'configure terminal' -c 'ip route 198.51.100.0/24 203.0.113.2'
     frr_cli router-b -c 'configure terminal' -c 'ip route 192.0.2.0/24 203.0.113.1'

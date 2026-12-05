@@ -54,12 +54,20 @@ func (d Driver) Observe(ctx context.Context, request driver.ObservationRequest, 
 	if err := ctx.Err(); err != nil {
 		return driver.Observation{}, err
 	}
-	if request.Target.Capability != interfaceDiscovery {
-		return driver.Observation{}, driver.ErrUnsupportedFeature
-	}
 	if reader == nil {
 		return driver.Observation{}, discovery.ErrReadFailed
 	}
+	switch request.Target.Capability {
+	case interfaceDiscovery:
+		return observeInterfaces(ctx, request, reader)
+	case routeDiscovery:
+		return observeStaticRoutes(ctx, request, reader)
+	default:
+		return driver.Observation{}, driver.ErrUnsupportedFeature
+	}
+}
+
+func observeInterfaces(ctx context.Context, request driver.ObservationRequest, reader driver.ObservationReader) (driver.Observation, error) {
 	records := make(map[intent.ResourceID]interfaceReply)
 	observation := driver.Observation{Device: request.Target.Device}
 	for _, scope := range request.Scope {

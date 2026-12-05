@@ -23,7 +23,7 @@ func (Driver) ID() intent.DriverRef { return ID }
 
 func (Driver) Capabilities() driver.Capabilities {
 	features := []driver.Feature{driver.FeatureInterface, driver.FeatureStaticRoute}
-	entries := make([]driver.Capability, 0, len(features))
+	entries := make([]driver.Capability, 0, len(features)+2)
 	for _, feature := range features {
 		entries = append(entries, driver.Capability{
 			CapabilityRequest: driver.CapabilityRequest{
@@ -33,10 +33,16 @@ func (Driver) Capabilities() driver.Capabilities {
 			Evidence: driver.EvidenceLab, EvidenceRef: "docs/compatibility/linux-frr-render.md",
 		})
 	}
-	entries = append(entries, driver.Capability{
-		CapabilityRequest: interfaceDiscovery, Evidence: driver.EvidenceLab,
-		EvidenceRef: "docs/compatibility/linux-interface-observation.md",
-	})
+	entries = append(entries,
+		driver.Capability{
+			CapabilityRequest: interfaceDiscovery, Evidence: driver.EvidenceLab,
+			EvidenceRef: "docs/compatibility/linux-interface-observation.md",
+		},
+		driver.Capability{
+			CapabilityRequest: routeDiscovery, Evidence: driver.EvidenceLab,
+			EvidenceRef: "docs/compatibility/frr-static-route-observation.md",
+		},
+	)
 	return driver.Capabilities{Render: features, Entries: entries}
 }
 

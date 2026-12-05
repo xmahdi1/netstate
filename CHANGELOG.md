@@ -27,3 +27,4 @@
 - Added a local SQLite workspace store with versioned migrations, transactional metadata writes, and single-writer locking.
 - Added an internal read-only discovery interface with inventory authorization, identity checks, deadlines, and explicit observation completeness.
 - Added read-only observation of administrative state, MTU, and IPv4 addresses on enrolled Linux interfaces.
+- Added read-only observation of configured IPv4 static routes in the default FRRouting context.
