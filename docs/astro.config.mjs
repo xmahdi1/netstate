@@ -13,7 +13,7 @@ export default defineConfig({
       sidebar: [
         { label: 'Getting started', items: ['getting-started/quickstart'] },
         { label: 'Concepts', items: ['concepts/workspaces'] },
-        { label: 'Tasks', items: ['tasks/write-ipv4-intent', 'tasks/preview-mixed-network', 'tasks/run-linux-lab'] },
+        { label: 'Tasks', items: ['tasks/write-ipv4-intent', 'tasks/preview-mixed-network', 'tasks/run-linux-lab', 'tasks/discover-linux-lab'] },
         { label: 'Reference', items: ['reference/cli', 'reference/workspace', 'reference/platforms'] },
       ],
     }),

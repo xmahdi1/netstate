@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"strings"
 
 	"github.com/xmahdi1/netstate/internal/driver"
@@ -33,6 +34,16 @@ type observedKey struct {
 // device. Saving an observation registers its resource IDs without creating
 // ownership records.
 func (s *Store) SaveObservation(ctx context.Context, observation driver.Observation, keys SnapshotKeyProvider) (int64, error) {
+	return s.saveObservation(ctx, observation, keys, false)
+}
+
+// SaveDiscoveredObservation registers an authorized device and saves its first
+// or subsequent observation in one transaction.
+func (s *Store) SaveDiscoveredObservation(ctx context.Context, observation driver.Observation, keys SnapshotKeyProvider) (int64, error) {
+	return s.saveObservation(ctx, observation, keys, true)
+}
+
+func (s *Store) saveObservation(ctx context.Context, observation driver.Observation, keys SnapshotKeyProvider, registerDevice bool) (int64, error) {
 	if err := validateObservation(s.workspace, observation); err != nil {
 		return 0, err
 	}
@@ -52,7 +63,16 @@ func (s *Store) SaveObservation(ctx context.Context, observation driver.Observat
 
 	var id int64
 	if err := s.Update(ctx, func(w *Write) error {
-		var err error
+		// One workspace uses one key. Check it before adding another payload.
+		_, _, err := decodeObservation(w.workspace, aead, w.tx.QueryRowContext(ctx, latestObservation))
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		if registerDevice {
+			if err := w.RegisterResource(observation.Device); err != nil {
+				return err
+			}
+		}
 		id, err = w.RecordSnapshot(snapshot)
 		if err != nil {
 			return err
@@ -109,11 +129,13 @@ func snapshotCipher(ctx context.Context, workspace intent.Name, keys SnapshotKey
 	return cipher.NewGCMWithRandomNonce(block)
 }
 
-const selectObservation = `
+const observationRows = `
 SELECT snapshot.device, snapshot.digest, snapshot.captured_at,
        observation_payload.version, observation_payload.ciphertext
-FROM snapshot JOIN observation_payload ON snapshot.id = observation_payload.snapshot_id
-WHERE snapshot.id = ?`
+FROM snapshot JOIN observation_payload ON snapshot.id = observation_payload.snapshot_id`
+
+const selectObservation = observationRows + ` WHERE snapshot.id = ?`
+const latestObservation = observationRows + ` ORDER BY observation_payload.snapshot_id DESC LIMIT 1`
 
 func (s *Store) readObservation(ctx context.Context, id int64, aead cipher.AEAD) (Snapshot, driver.Observation, error) {
 	s.mu.RLock()

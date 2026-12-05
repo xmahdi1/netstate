@@ -85,6 +85,8 @@ func NewLocalStaticRouteOpener(enrollment LocalFRRTarget) (*LocalStaticRouteOpen
 	return opener, nil
 }
 
+func (o *LocalStaticRouteOpener) Target() driver.Target { return o.target }
+
 func (o *LocalStaticRouteOpener) OpenReadOnly(ctx context.Context, target driver.Target) (discovery.ReadSession, error) {
 	if target != o.target {
 		return nil, discovery.ErrDenied

@@ -98,6 +98,21 @@ func TestObservationRejectsWrongKeyAndDamagedPayload(t *testing.T) {
 	if _, err := store.Observation(t.Context(), id, wrong); !errors.Is(err, ErrSnapshotKey) {
 		t.Fatalf("wrong key got %v", err)
 	}
+	if rejected, err := store.SaveObservation(t.Context(), observedFixture(), wrong); rejected != 0 || !errors.Is(err, ErrSnapshotKey) {
+		t.Fatalf("wrong write key produced snapshot %d, error %v", rejected, err)
+	}
+	other := observedFixture()
+	other.Device.Name = "other"
+	if rejected, err := store.SaveDiscoveredObservation(t.Context(), other, wrong); rejected != 0 || !errors.Is(err, ErrSnapshotKey) {
+		t.Fatalf("wrong discovery key produced snapshot %d, error %v", rejected, err)
+	}
+	if found, err := store.HasResource(t.Context(), other.Device); err != nil || found {
+		t.Fatalf("failed discovery registered its device: %t, %v", found, err)
+	}
+	var count int
+	if err := store.db.QueryRow("SELECT count(*) FROM snapshot").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("snapshot count = %d, %v", count, err)
+	}
 	execFixture(t, store.db, "UPDATE observation_payload SET ciphertext = zeroblob(length(ciphertext)) WHERE snapshot_id = ?", id)
 	if _, err := store.Observation(t.Context(), id, fixtureKey); !errors.Is(err, ErrCorrupt) {
 		t.Fatalf("damaged payload got %v", err)
