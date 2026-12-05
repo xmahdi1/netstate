@@ -47,16 +47,6 @@ sudo ./labs/open/run.sh render bin/open-lab.json
 
 The lab checks that the report contains exactly the expected native lines for the two routers before sending them to iproute2 and FRRouting. It then verifies the resulting interface state, routes, and forwarding. NetState compiles the report offline. The lab owns all configuration changes inside its disposable namespaces.
 
-## Verify static route observation
-
-Build the driver test binary and run the observation check on the qualified host. The open lab starts two routers, programs an IPv4 static route, and advertises a different prefix with RIP. The test compares read-only NetState observations with FRRouting configuration and kernel state before and after the static route's egress goes down.
-
-```sh
-mkdir -p bin
-go test -c -o bin/linuxfrr-observation.test ./internal/drivers/linuxfrr
-sudo ./labs/open/run.sh observe bin/linuxfrr-observation.test
-```
-
 ## Inspect and clean up
 
 ~~~sh

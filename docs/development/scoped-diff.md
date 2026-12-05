@@ -1,4 +1,6 @@
-# Scoped diff
+# Semantic diff internals
+
+This page describes internal Go APIs. The current CLI exposes offline workspace commands. See the [CLI reference](../cli.md).
 
 The planner compares canonical intent with saved observations. It returns field changes for review. It reads workspace state and sends no commands to devices.
 
