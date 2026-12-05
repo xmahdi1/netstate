@@ -10,6 +10,8 @@ Observation and change execution have different privileges and operational risks
 
 Keep compilation offline and offer authorized read-only discovery before live application. Route writes through policy and preflight checks with approval for the exact plan and target scope. Require management-path evidence and a tested recovery route for high-risk changes.
 
+Authorize each discovery against enrolled inventory, capability and field scope. Verify identity before reading device configuration. Pass observers a scoped read interface and mark any unknown or omitted fields as incomplete. [Read-only discovery](../drivers.md#read-only-discovery)
+
 ## Alternatives
 
 Apply immediately after compiling, or rely on operators to review external device commands. Explicit authorization and preconditions make NetState responsible for enforcing the boundaries of its own workflows.

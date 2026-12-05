@@ -20,6 +20,12 @@ Drivers may register a typed extension schema under their own versioned namespac
 
 Use `conformance.CheckRender` with expected native output and an unsupported request to exercise a driver through the registry. Run it for each supported feature and profile, including invalid or unsupported combinations of fields. Live operations also require protocol and isolated device tests. The Go contracts are internal while the first platform drivers exercise them.
 
+## Read-only discovery
+
+The internal discovery service accepts a single enrolled inventory device and an explicit set of resource fields. It checks the requested profile, authorizes the scope before opening a session, and verifies the device fingerprint, platform, and release before any configuration reads. The session factory supplies verified transport and read-only credentials.
+
+Transports receive scoped resource and field reads under the discovery deadline. Observers normalize the response through a reader that exposes only those reads. Returned observations distinguish confirmed absence from unknown fields. Missing or unknown fields mark the requested scope incomplete, and failed sessions return a diagnostic. Platform-specific readers and normalizers have separate qualification work.
+
 ## Management transport
 
 The internal verifier opens SSH or TLS sessions only for enrolled workspace and device identities. An enrollment specifies the protocol, a literal IP address and port, and approved trust material. SSH pins the host key. TLS checks the expected certificate name and an explicit set of roots.
