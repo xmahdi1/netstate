@@ -47,6 +47,8 @@ func NewLocalInterfaceOpener(device intent.CanonicalDevice, fingerprint, ipPath 
 	}, nil
 }
 
+func (o *LocalInterfaceOpener) Target() driver.Target { return o.target }
+
 // NamespaceFingerprint identifies the current network namespace for enrollment.
 // The Linux boot ID prevents reuse across boots.
 func NamespaceFingerprint() (string, error) {

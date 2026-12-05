@@ -12,6 +12,7 @@ The examples use the `netstate` executable. If you built it in the repository as
 | `netstate compile [-f FILE] [--out DIR]` | Print provisional, offline config previews. `--out` also writes `DIR/compile.json`. |
 | `netstate generate` | Same as `compile`, with the same options. |
 | `netstate schema` | Print the JSON Schema for one intent document. |
+| `netstate discover --target NAME --enrollment FILE --state-dir DIR --key-file FILE` | Read a local Linux lab target and save an encrypted snapshot. |
 | `netstate show --id ID FILE` | Verify and display a saved plan. |
 | `netstate show --snapshot ID` | Read a saved observation from existing workspace state. |
 | `netstate version` | Print the build version. `--version` also works. |
@@ -20,9 +21,9 @@ The examples use the `netstate` executable. If you built it in the repository as
 
 | Option | Commands | Default |
 |---|---|---|
-| `-f FILE` | `validate`, `compile`, `generate` | `netstate.yaml` |
+| `-f FILE` | `validate`, `compile`, `generate`, `discover` | `netstate.yaml` |
 | `--out DIR` | `compile`, `generate` | Print to standard output only. |
-| `--format human\|json` | `init`, `validate`, `compile`, `generate`, `show` | `human` |
+| `--format human\|json` | `init`, `validate`, `compile`, `generate`, `discover`, `show` | `human` |
 
 Put flags before positional arguments, for example `netstate init --format json example`. Run `netstate compile --help` for command help.
 
@@ -57,6 +58,8 @@ netstate show --snapshot 1 --state-dir ./state --workspace lab --key-file ./snap
 
 The view shows the capture time and each field's state. An `unknown` field needs a fresh observation. The key file must belong to you and have no group or other permissions.
 
+See [Discover a Linux lab interface](/tasks/discover-linux-lab/) to create a snapshot. `discover` accepts one target and one feature per run.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -64,4 +67,4 @@ The view shows the capture time and each field's state. An `unknown` field needs
 | `0` | Success. |
 | `1` | File operation failed, an internal error occurred, or the command was canceled. |
 | `2` | Invalid arguments, invalid workspace, or an unsupported command or rendering capability. |
-| `3` | Output already exists, the plan expired, or its ID or contents differ from the trusted plan. |
+| `3` | Output already exists, a plan expired or changed, or discovery found a different identity or release. |

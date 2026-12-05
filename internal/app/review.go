@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/xmahdi1/netstate/internal/driver"
 	"github.com/xmahdi1/netstate/internal/intent"
 	"github.com/xmahdi1/netstate/internal/planner"
 	"github.com/xmahdi1/netstate/internal/state"
@@ -83,10 +84,14 @@ func (s Service) ShowSnapshot(ctx context.Context, directory string, workspace i
 	if err != nil {
 		return SnapshotView{}, err
 	}
+	return snapshotView(id, observation), nil
+}
+
+func snapshotView(id int64, observation driver.Observation) SnapshotView {
 	fields := planner.ReviewObservationFields(observation)
 	complete := observation.Complete && !slices.ContainsFunc(fields, func(field planner.ObservedFieldReview) bool {
 		return field.State == "unknown"
 	})
 	return SnapshotView{APIVersion: snapshotViewVersion, ID: id, Device: observation.Device,
-		CapturedAt: observation.ObservedAt, Complete: complete, Fields: fields}, nil
+		CapturedAt: observation.ObservedAt, Complete: complete, Fields: fields}
 }

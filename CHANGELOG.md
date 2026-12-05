@@ -36,3 +36,4 @@
 - Added dependency ordering and risk reasons for proposed changes. Unverified management paths block network changes.
 - Added versioned plan previews with stable IDs, tamper checks, and input freshness checks.
 - Added `show` for reviewing saved plans and observation snapshots in text or JSON.
+- Added `discover` for explicitly enrolled Linux lab interfaces and FRRouting static routes.
