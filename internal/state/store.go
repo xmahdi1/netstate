@@ -31,6 +31,7 @@ var (
 	ErrConflict            = errors.New("state record conflicts with an existing record")
 	ErrSnapshotKey         = errors.New("snapshot key unavailable or unable to decrypt snapshot")
 	ErrInvalidApproval     = errors.New("adoption approval does not match the proposal")
+	ErrReadOnly            = errors.New("workspace state is open for inspection only")
 	ErrUnobservedField     = errors.New("adoption requires a present observation for every requested field")
 )
 
@@ -40,11 +41,22 @@ type Store struct {
 	directory *os.File
 	db        *sql.DB
 	workspace intent.Name
+	readOnly  bool
 }
 
 // Open creates or opens a state directory under a trusted local parent. The
 // directory is dedicated to one workspace and must not be moved while open.
 func Open(ctx context.Context, path string, workspace intent.Name) (*Store, error) {
+	return openStore(ctx, path, workspace, false)
+}
+
+// OpenReadOnly inspects an existing workspace. It never creates a database or
+// runs a schema migration. It takes the directory lock to coordinate with writers.
+func OpenReadOnly(ctx context.Context, path string, workspace intent.Name) (*Store, error) {
+	return openStore(ctx, path, workspace, true)
+}
+
+func openStore(ctx context.Context, path string, workspace intent.Name, readOnly bool) (*Store, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -55,33 +67,36 @@ func Open(ctx context.Context, path string, workspace intent.Name) (*Store, erro
 	if err != nil {
 		return nil, err
 	}
-	directory, err := lockDirectory(path)
+	directory, err := lockDirectory(path, !readOnly)
 	if err != nil {
 		return nil, fmt.Errorf("open workspace state directory: %w", err)
 	}
-	db, err := openDatabase(ctx, directory, workspace)
+	db, err := openDatabase(ctx, directory, workspace, readOnly)
 	if err != nil {
 		directory.Close()
 		return nil, fmt.Errorf("open workspace state: %w", classify(err))
 	}
-	return &Store{directory: directory, db: db, workspace: workspace}, nil
+	return &Store{directory: directory, db: db, workspace: workspace, readOnly: readOnly}, nil
 }
 
-func openDatabase(ctx context.Context, directory *os.File, workspace intent.Name) (*sql.DB, error) {
+func openDatabase(ctx context.Context, directory *os.File, workspace intent.Name, readOnly bool) (*sql.DB, error) {
 	exists, err := checkDatabaseFiles(directory)
 	if err != nil {
 		return nil, err
 	}
 	if !exists {
+		if readOnly {
+			return nil, ErrNotFound
+		}
 		if err := initialize(ctx, directory, workspace); err != nil {
 			return nil, err
 		}
 	}
-	db, err := connect(filepath.Join(directory.Name(), databaseName))
+	db, err := connectDatabase(filepath.Join(directory.Name(), databaseName), readOnly)
 	if err != nil {
 		return nil, err
 	}
-	if err := migrate(ctx, db, workspace, false); err != nil {
+	if err := prepareSchema(ctx, db, workspace, false, readOnly); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -102,7 +117,7 @@ func initialize(ctx context.Context, directory *os.File, workspace intent.Name) 
 	if err != nil {
 		return err
 	}
-	if err := errors.Join(migrate(ctx, db, workspace, true), db.Close()); err != nil {
+	if err := errors.Join(prepareSchema(ctx, db, workspace, true, false), db.Close()); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
@@ -112,10 +127,19 @@ func initialize(ctx context.Context, directory *os.File, workspace intent.Name) 
 }
 
 func connect(path string) (*sql.DB, error) {
+	return connectDatabase(path, false)
+}
+
+func connectDatabase(path string, readOnly bool) (*sql.DB, error) {
 	options := url.Values{
 		"mode":    {"rw"},
 		"_txlock": {"immediate"},
 		"_pragma": {"foreign_keys(ON)", "trusted_schema(OFF)", "synchronous(FULL)"},
+	}
+	if readOnly {
+		options.Set("mode", "ro")
+		options.Set("_txlock", "deferred")
+		options.Set("_pragma", "trusted_schema(OFF)")
 	}
 	uri := url.URL{Scheme: "file", Path: path, RawQuery: options.Encode()}
 	db, err := sql.Open("sqlite", uri.String())
@@ -141,6 +165,9 @@ func (s *Store) Close() error {
 // Update commits a group of state changes together. Use only the Write value
 // inside the callback, and return any error that should abort the transaction.
 func (s *Store) Update(ctx context.Context, update func(*Write) error) error {
+	if s.readOnly {
+		return ErrReadOnly
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	tx, err := s.db.BeginTx(ctx, nil)

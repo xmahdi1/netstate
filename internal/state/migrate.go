@@ -23,7 +23,7 @@ var observationSchema string
 
 var migrations = [...]string{identitySchema, metadataSchema, observationSchema}
 
-func migrate(ctx context.Context, db *sql.DB, workspace intent.Name, fresh bool) error {
+func prepareSchema(ctx context.Context, db *sql.DB, workspace intent.Name, fresh, readOnly bool) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -67,6 +67,9 @@ func migrate(ctx context.Context, db *sql.DB, workspace intent.Name, fresh bool)
 	}
 	if err := checkIntegrity(ctx, tx); err != nil {
 		return err
+	}
+	if readOnly && version != len(migrations) {
+		return fmt.Errorf("%w: schema %d requires an upgrade before inspection", ErrUnsupportedVersion, version)
 	}
 	for version < len(migrations) {
 		if _, err := tx.ExecContext(ctx, migrations[version]); err != nil {

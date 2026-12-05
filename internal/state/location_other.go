@@ -4,7 +4,7 @@ package state
 
 import "os"
 
-func lockDirectory(string) (*os.File, error) { return nil, ErrUnsupportedPlatform }
+func lockDirectory(string, bool) (*os.File, error) { return nil, ErrUnsupportedPlatform }
 
 func checkDatabaseFiles(*os.File) (bool, error) { return false, ErrUnsupportedPlatform }
 
