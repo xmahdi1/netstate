@@ -75,14 +75,24 @@ func snapshot(t *testing.T, store *state.Store, fingerprint string, fields ...dr
 
 func snapshotFeature(t *testing.T, store *state.Store, fingerprint string, feature driver.Feature, fields ...driver.ObservedField) int64 {
 	t.Helper()
+	return snapshotWithCapability(t, store, fingerprint, fixtureCapability(feature, intent.ModeScoped), fields...)
+}
+
+func fixtureCapability(feature driver.Feature, mode intent.ManagementMode) driver.CapabilityRequest {
+	return driver.CapabilityRequest{
+		Platform: "fixture", OSRelease: "fixture-v1", Transport: "fixture-read",
+		Feature: feature, Operation: driver.OperationDiscover, Mode: mode,
+	}
+}
+
+func snapshotWithCapability(t *testing.T, store *state.Store, fingerprint string, capability driver.CapabilityRequest, fields ...driver.ObservedField) int64 {
+	t.Helper()
 	complete := !slices.ContainsFunc(fields, func(field driver.ObservedField) bool {
 		return field.State == intent.ObservationUnknown
 	})
 	id, err := store.SaveObservation(t.Context(), driver.Observation{
 		Device: labDevice, Fingerprint: fingerprint, ObservedAt: time.Now().UTC(), Complete: complete,
-		Capability: driver.CapabilityRequest{Platform: "fixture", OSRelease: "fixture-v1", Transport: "fixture-read",
-			Feature: feature, Operation: driver.OperationDiscover, Mode: intent.ModeScoped},
-		Fields: fields,
+		Capability: capability, Fields: fields,
 	}, fixtureKeys)
 	if err != nil {
 		t.Fatal(err)

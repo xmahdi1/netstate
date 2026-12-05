@@ -8,7 +8,7 @@ See [Drivers](drivers.md) for the built-in renderer profiles and registry.
 
 See [Local workspace state](state.md) for SQLite storage, migrations and backup procedures.
 
-See [Scoped diff](scoped-diff.md) for ownership scope, change previews, and blockers.
+See [Scoped diff](scoped-diff.md) for ownership scope, authoritative boundaries, and change previews.
 
 The [compatibility matrix](compatibility/README.md) records tested features by platform release and operation.
 

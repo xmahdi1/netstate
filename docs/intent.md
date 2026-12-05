@@ -81,7 +81,7 @@ management:
 
 The supported field names are `adminState`, `description`, `ipv4`, `mtu`, and `switching` for `Interface`, `vlanId` for `Segment`, and `destination`, `nextHop`, `egress`, and `routingContext` for `StaticRoute`. Unknown fields, wildcards, and overlapping declarations for the same device, resource, and field are errors.
 
-`deletion: explicit` records a policy that permits separately requested removals. `deletion: prune` records opt-in to future pruning of eligible fields. These policies record intent only. Removal planning still requires complete observations, scope checks, and approval.
+`deletion: explicit` permits separately requested removals. `deletion: prune` opts in to pruning eligible fields within an authoritative boundary. See [change previews](scoped-diff.md#preview-authoritative-changes) for observation requirements and examples.
 
 ## Vendor extensions
 

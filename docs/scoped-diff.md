@@ -32,10 +32,34 @@ For example, if the approved baseline and current MTU are both `1400`, a desired
 
 To propose removal, set `deletion: explicit` and pass the exact omitted field in `ScopedRequest.Delete`. Removal requires saved ownership and a matching baseline.
 
+## Preview authoritative changes
+
+Use `boundaries` to declare the exact fields that NetState may manage in authoritative mode.
+
+```yaml
+management:
+  mode: authoritative
+  deletion: prune
+  boundaries:
+    - device: {name: edge-a}
+      resource: {kind: Interface, name: uplink}
+      fields: [description]
+```
+
+| Deletion policy | Effect on omitted fields |
+|---|---|
+| `preserve` | Keep them. |
+| `explicit` | Remove the fields listed in `DiffRequest.Delete`. |
+| `prune` | Remove observed fields inside the boundary. |
+
+The calling service passes the canonical workspace and saved snapshot IDs to `planner.DiffAuthoritative`. Each boundary field must be confirmed present or absent by the registered driver for the exact authoritative profile. A missing or unqualified observation blocks the preview.
+
+With `prune`, an omitted description with current value `old note` produces a `delete` showing `old note` as its previous value. The preview leaves other fields outside the boundary. Current drivers only qualify scoped observations. The tests use fixtures to demonstrate authoritative behavior. Full-device replacement requires separate qualification and remains blocked.
+
 ## Run the checks
 
 ```sh
-go test -count=1 -v ./internal/planner -run '^TestScopedDiff'
+go test -count=1 -v ./internal/planner -run '^(TestScopedDiff|TestAuthoritative)'
 ```
 
 The fixtures cover create, update, and delete previews, equal values, unrelated fields, and missing observations.

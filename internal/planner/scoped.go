@@ -16,14 +16,16 @@ import (
 
 var (
 	ErrInvalidScope      = errors.New("invalid diff scope")
-	ErrUnsupportedPolicy = errors.New("only scoped preserve or explicit deletion policies are supported")
+	ErrUnsupportedPolicy = errors.New("management mode or deletion policy is unsupported by this diff")
 )
 
-type ScopedRequest struct {
+type DiffRequest struct {
 	Desired     intent.CanonicalWorkspace
 	SnapshotIDs []int64
 	Delete      []intent.ManagedResourceFields
 }
+
+type ScopedRequest = DiffRequest
 
 type Field struct {
 	Device   intent.ResourceID   `json:"device"`
@@ -41,12 +43,13 @@ type Change struct {
 type BlockerCode string
 
 const (
-	ObservationUnknown BlockerCode = "observation_unknown"
-	InvalidObservation BlockerCode = "invalid_observation"
-	IdentityMismatch   BlockerCode = "identity_mismatch"
-	OwnershipRequired  BlockerCode = "ownership_required"
-	BaselineMissing    BlockerCode = "baseline_missing"
-	ExternalDrift      BlockerCode = "external_drift"
+	ObservationUnknown   BlockerCode = "observation_unknown"
+	InvalidObservation   BlockerCode = "invalid_observation"
+	IdentityMismatch     BlockerCode = "identity_mismatch"
+	OwnershipRequired    BlockerCode = "ownership_required"
+	BaselineMissing      BlockerCode = "baseline_missing"
+	ExternalDrift        BlockerCode = "external_drift"
+	UnverifiedCapability BlockerCode = "unverified_capability"
 )
 
 type Blocker struct {
@@ -54,14 +57,17 @@ type Blocker struct {
 	Code BlockerCode `json:"code"`
 }
 
-type ScopedResult struct {
+type DiffResult struct {
 	Changes  []Change  `json:"changes"`
 	Blockers []Blocker `json:"blockers"`
 }
 
+type ScopedResult = DiffResult
+
 type requestField struct {
 	Field
 	desired json.RawMessage
+	remove  bool
 }
 
 type observationField struct {
@@ -72,23 +78,33 @@ type observationField struct {
 // DiffScoped returns field changes from saved discovery. A blocked result
 // carries diagnostics and no changes. The diff never modifies workspace state.
 func DiffScoped(ctx context.Context, store *state.Store, keys state.SnapshotKeyProvider, request ScopedRequest) (ScopedResult, error) {
+	if request.Desired.Management.Mode != intent.ModeScoped {
+		return ScopedResult{}, ErrUnsupportedPolicy
+	}
+	return diff(ctx, store, keys, request, nil)
+}
+
+type capabilityCheck func(intent.ResourceID, driver.CapabilityRequest) bool
+
+func diff(ctx context.Context, store *state.Store, keys state.SnapshotKeyProvider, request DiffRequest, certified capabilityCheck) (DiffResult, error) {
 	if err := ctx.Err(); err != nil {
-		return ScopedResult{}, err
+		return DiffResult{}, err
 	}
 	if store == nil {
-		return ScopedResult{}, ErrInvalidScope
+		return DiffResult{}, ErrInvalidScope
 	}
 	fields, err := requestedFields(request)
 	if err != nil {
-		return ScopedResult{}, err
+		return DiffResult{}, err
 	}
-	result := ScopedResult{Changes: []Change{}, Blockers: []Blocker{}}
+	result := DiffResult{Changes: []Change{}, Blockers: []Blocker{}}
 	if len(fields) == 0 {
 		return result, nil
 	}
-	observed, invalid, err := scopedObservations(ctx, store, keys, request.SnapshotIDs, fields)
+	mode := request.Desired.Management.Mode
+	observed, invalid, err := readObservations(ctx, store, keys, request.SnapshotIDs, fields, mode, certified)
 	if err != nil {
-		return ScopedResult{}, err
+		return DiffResult{}, err
 	}
 	baselines := baselineReader{store: store, keys: keys, cache: make(map[int64]driver.Observation)}
 	for _, field := range fields {
@@ -96,9 +112,9 @@ func DiffScoped(ctx context.Context, store *state.Store, keys state.SnapshotKeyP
 			result.Blockers = append(result.Blockers, Blocker{Field: field.Field, Code: code})
 			continue
 		}
-		change, blocker, err := diffField(ctx, baselines, field, observed[field.Field])
+		change, blocker, err := diffField(ctx, baselines, field, observed[field.Field], mode)
 		if err != nil {
-			return ScopedResult{}, err
+			return DiffResult{}, err
 		}
 		if blocker != "" {
 			result.Blockers = append(result.Blockers, Blocker{Field: field.Field, Code: blocker})
@@ -112,7 +128,7 @@ func DiffScoped(ctx context.Context, store *state.Store, keys state.SnapshotKeyP
 	return result, nil
 }
 
-func diffField(ctx context.Context, baselines baselineReader, field requestField, observed observationField) (Change, BlockerCode, error) {
+func diffField(ctx context.Context, baselines baselineReader, field requestField, observed observationField, mode intent.ManagementMode) (Change, BlockerCode, error) {
 	if observed.value.State == intent.ObservationUnknown {
 		return Change{}, ObservationUnknown, nil
 	}
@@ -124,28 +140,31 @@ func diffField(ctx context.Context, baselines baselineReader, field requestField
 			return Change{}, InvalidObservation, nil
 		}
 	}
-	if bytes.Equal(field.desired, current) {
+	if (field.desired == nil && !field.remove) || bytes.Equal(field.desired, current) {
 		return Change{}, "", nil
 	}
 	claim, err := baselines.store.Ownership(ctx, field.Device, field.Resource, field.Name)
-	if errors.Is(err, state.ErrNotFound) {
-		if current == nil {
-			return Change{Field: field.Field, Kind: driver.ChangeCreate, After: field.desired}, "", nil
+	switch {
+	case errors.Is(err, state.ErrNotFound):
+		if mode == intent.ModeScoped && current != nil {
+			return Change{}, OwnershipRequired, nil
 		}
-		return Change{}, OwnershipRequired, nil
-	}
-	if err != nil {
+	case err != nil:
 		return Change{}, "", err
-	}
-	last, code, err := baselines.lastApplied(ctx, claim, observed.fingerprint)
-	if err != nil || code != "" {
-		return Change{}, code, err
-	}
-	if !bytes.Equal(last, current) {
-		return Change{}, ExternalDrift, nil
+	default:
+		last, code, err := baselines.lastApplied(ctx, claim, observed.fingerprint, mode)
+		if err != nil || code != "" {
+			return Change{}, code, err
+		}
+		if !bytes.Equal(last, current) {
+			return Change{}, ExternalDrift, nil
+		}
 	}
 	kind := driver.ChangeUpdate
-	if field.desired == nil {
+	switch {
+	case current == nil:
+		kind = driver.ChangeCreate
+	case field.desired == nil:
 		kind = driver.ChangeDelete
 	}
 	return Change{Field: field.Field, Kind: kind, Before: current, After: field.desired}, "", nil
@@ -157,7 +176,7 @@ type baselineReader struct {
 	cache map[int64]driver.Observation
 }
 
-func (r baselineReader) lastApplied(ctx context.Context, claim state.Ownership, fingerprint string) (json.RawMessage, BlockerCode, error) {
+func (r baselineReader) lastApplied(ctx context.Context, claim state.Ownership, fingerprint string, mode intent.ManagementMode) (json.RawMessage, BlockerCode, error) {
 	if claim.Adoption == (state.Digest{}) {
 		return nil, BaselineMissing, nil
 	}
@@ -176,7 +195,8 @@ func (r baselineReader) lastApplied(ctx context.Context, claim state.Ownership, 
 	if baseline.Device != claim.Device || baseline.Fingerprint != fingerprint {
 		return nil, IdentityMismatch, nil
 	}
-	if baseline.Capability.Mode != intent.ModeScoped || baseline.Capability.Feature != observationFeature(claim.Resource.Kind) {
+	if (baseline.Capability.Mode != intent.ModeScoped && baseline.Capability.Mode != mode) ||
+		baseline.Capability.Feature != observationFeature(claim.Resource.Kind) {
 		return nil, BaselineMissing, nil
 	}
 	for _, scope := range audit.Plan.Scope {
@@ -195,7 +215,8 @@ func (r baselineReader) lastApplied(ctx context.Context, claim state.Ownership, 
 	return nil, BaselineMissing, nil
 }
 
-func scopedObservations(ctx context.Context, store *state.Store, keys state.SnapshotKeyProvider, ids []int64, fields []requestField) (map[Field]observationField, map[Field]BlockerCode, error) {
+func readObservations(ctx context.Context, store *state.Store, keys state.SnapshotKeyProvider, ids []int64, fields []requestField,
+	mode intent.ManagementMode, certified capabilityCheck) (map[Field]observationField, map[Field]BlockerCode, error) {
 	requested := make(map[Field]bool, len(fields))
 	for _, field := range fields {
 		requested[field.Field] = true
@@ -209,6 +230,7 @@ func scopedObservations(ctx context.Context, store *state.Store, keys state.Snap
 		if err != nil {
 			return nil, nil, err
 		}
+		verified := certified == nil || certified(observation.Device, observation.Capability)
 		for _, field := range observation.Fields {
 			key := Field{Device: observation.Device, Resource: field.Resource, Name: field.Field}
 			if !requested[key] {
@@ -218,9 +240,11 @@ func scopedObservations(ctx context.Context, store *state.Store, keys state.Snap
 				mismatched[observation.Device] = true
 			}
 			fingerprints[observation.Device] = observation.Fingerprint
-			if _, duplicate := values[key]; duplicate || observation.Capability.Mode != intent.ModeScoped ||
+			if _, duplicate := values[key]; duplicate || observation.Capability.Mode != mode ||
 				observation.Capability.Feature != observationFeature(field.Resource.Kind) {
 				invalid[key] = InvalidObservation
+			} else if !verified {
+				invalid[key] = UnverifiedCapability
 			}
 			values[key] = observationField{value: field, fingerprint: observation.Fingerprint}
 		}
