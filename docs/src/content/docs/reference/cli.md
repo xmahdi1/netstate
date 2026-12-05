@@ -13,6 +13,8 @@ The examples use the `netstate` executable. If you built it in the repository as
 | `netstate generate` | Same as `compile`, with the same options. |
 | `netstate schema` | Print the JSON Schema for one intent document. |
 | `netstate discover --target NAME --enrollment FILE --state-dir DIR --key-file FILE` | Read a local Linux lab target and save an encrypted snapshot. |
+| `netstate plan --snapshot ID --state-dir DIR --key-file FILE` | Compare saved observations with intent. Use `--out FILE` to save a preview. |
+| `netstate drift --snapshot ID --state-dir DIR --key-file FILE` | Compare saved observations with ownership and desired state. |
 | `netstate show --id ID FILE` | Verify and display a saved plan. |
 | `netstate show --snapshot ID` | Read a saved observation from existing workspace state. |
 | `netstate version` | Print the build version. `--version` also works. |
@@ -21,9 +23,11 @@ The examples use the `netstate` executable. If you built it in the repository as
 
 | Option | Commands | Default |
 |---|---|---|
-| `-f FILE` | `validate`, `compile`, `generate`, `discover` | `netstate.yaml` |
+| `-f FILE` | `validate`, `compile`, `generate`, `discover`, `plan`, `drift` | `netstate.yaml` |
 | `--out DIR` | `compile`, `generate` | Print to standard output only. |
-| `--format human\|json` | `init`, `validate`, `compile`, `generate`, `discover`, `show` | `human` |
+| `--out FILE` | `plan` | Print the preview without saving a file. |
+| `--max-age DURATION` | `plan`, `drift` | `15m` |
+| `--format human\|json` | All commands above except `schema` and `version` | `human` |
 
 Put flags before positional arguments, for example `netstate init --format json example`. Run `netstate compile --help` for command help.
 
@@ -60,6 +64,8 @@ The view shows the capture time and each field's state. An `unknown` field needs
 
 See [Discover a Linux lab interface](/tasks/discover-linux-lab/) to create a snapshot. `discover` accepts one target and one feature per run.
 
+See [Review a plan and drift](/tasks/plan-and-drift/) for examples of `plan`, `show`, and `drift` together. Repeat `--snapshot` for multiple snapshots with different fields.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -67,4 +73,4 @@ See [Discover a Linux lab interface](/tasks/discover-linux-lab/) to create a sna
 | `0` | Success. |
 | `1` | File operation failed, an internal error occurred, or the command was canceled. |
 | `2` | Invalid arguments, invalid workspace, or an unsupported command or rendering capability. |
-| `3` | Output already exists, a plan expired or changed, or discovery found a different identity or release. |
+| `3` | Output exists, a plan is blocked, expired, or changed, a snapshot is missing or stale, or discovery found a mismatched identity or release. |

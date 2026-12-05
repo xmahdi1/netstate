@@ -1,6 +1,6 @@
 # NetState
 
-Describe network configuration in YAML and preview the commands for each device. NetState validates local workspaces and renders selected IPv4 settings for Linux/FRRouting and Nokia SR Linux. It can also read explicitly enrolled Linux lab targets. Deployment is in development.
+Describe network configuration in YAML and preview the commands for each device. NetState validates local workspaces and renders selected IPv4 settings for Linux/FRRouting and Nokia SR Linux. It can read enrolled Linux lab targets and compare saved observations with intent. Controlled deployment to qualified devices is in development.
 
 ## Try it
 
