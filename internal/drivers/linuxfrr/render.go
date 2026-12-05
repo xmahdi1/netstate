@@ -1,4 +1,4 @@
-// Package linuxfrr renders configuration for Linux links and FRRouting static routes.
+// Package linuxfrr supports Linux links and FRRouting static routes.
 package linuxfrr
 
 import (
@@ -33,6 +33,10 @@ func (Driver) Capabilities() driver.Capabilities {
 			Evidence: driver.EvidenceLab, EvidenceRef: "docs/compatibility/linux-frr-render.md",
 		})
 	}
+	entries = append(entries, driver.Capability{
+		CapabilityRequest: interfaceDiscovery, Evidence: driver.EvidenceLab,
+		EvidenceRef: "docs/compatibility/linux-interface-observation.md",
+	})
 	return driver.Capabilities{Render: features, Entries: entries}
 }
 

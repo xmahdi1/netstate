@@ -88,14 +88,20 @@ func TestUnsupportedRequestsProduceNoPartialPreview(t *testing.T) {
 	}
 }
 
-func TestLinuxFRRDeclaresOnlyOfflineScopedRendering(t *testing.T) {
+func TestLinuxFRRDeclaresOnlyScopedRenderAndDiscovery(t *testing.T) {
 	caps := (linuxfrr.Driver{}).Capabilities()
-	if len(caps.Entries) != 2 {
-		t.Fatalf("unexpected capability entries: %+v", caps.Entries)
-	}
+	render, discover := 0, 0
 	for _, entry := range caps.Entries {
-		if entry.Operation != driver.OperationRender || entry.Transport != driver.TransportOffline || entry.Mode != intent.ModeScoped {
+		switch {
+		case entry.Operation == driver.OperationRender && entry.Transport == driver.TransportOffline && entry.Mode == intent.ModeScoped:
+			render++
+		case entry.Operation == driver.OperationDiscover && entry.Transport == "local-iproute2" && entry.Mode == intent.ModeScoped:
+			discover++
+		default:
 			t.Errorf("unexpected capability: %+v", entry)
 		}
+	}
+	if render != 2 || discover != 1 {
+		t.Fatalf("got %d render and %d discovery entries", render, discover)
 	}
 }
