@@ -32,3 +32,4 @@
 - Added read-only observation of SR Linux IPv4 static routes in the default network instance.
 - Added encrypted discovery snapshots and approval records for adopting observed fields.
 - Added scoped field diffs that compare desired intent, saved observations, and approved ownership.
+- Added authoritative field previews that block pruning unless observations cover the full declared boundary.

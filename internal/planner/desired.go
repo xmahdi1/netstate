@@ -7,11 +7,12 @@ import (
 	"github.com/xmahdi1/netstate/internal/intent"
 )
 
-func requestedFields(request ScopedRequest) ([]requestField, error) {
+func requestedFields(request DiffRequest) ([]requestField, error) {
 	desired := request.Desired
 	management := desired.Management
-	if management.Mode != intent.ModeScoped ||
-		(management.Deletion != intent.DeletionPreserve && management.Deletion != intent.DeletionExplicit) {
+	authoritative := management.Mode == intent.ModeAuthoritative
+	prune := authoritative && management.Deletion == intent.DeletionPrune
+	if !prune && management.Deletion != intent.DeletionPreserve && management.Deletion != intent.DeletionExplicit {
 		return nil, ErrUnsupportedPolicy
 	}
 	if len(request.Delete) != 0 && management.Deletion != intent.DeletionExplicit {
@@ -24,7 +25,11 @@ func requestedFields(request ScopedRequest) ([]requestField, error) {
 	for _, device := range desired.Devices {
 		devices[device.ID] = device
 	}
-	declared, err := scopeFields(management.Ownership, devices, desired.ID.Name)
+	scope := management.Ownership
+	if authoritative {
+		scope = management.Boundaries
+	}
+	declared, err := scopeFields(scope, devices, desired.ID.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +49,8 @@ func requestedFields(request ScopedRequest) ([]requestField, error) {
 		if !valid || deletes[field] && value != nil {
 			return nil, ErrInvalidScope
 		}
-		if value == nil && !deletes[field] {
+		remove := deletes[field] || prune && value == nil
+		if value == nil && !remove && !authoritative {
 			continue
 		}
 		var data json.RawMessage
@@ -58,7 +64,7 @@ func requestedFields(request ScopedRequest) ([]requestField, error) {
 				return nil, ErrInvalidScope
 			}
 		}
-		fields = append(fields, requestField{Field: field, desired: data})
+		fields = append(fields, requestField{Field: field, desired: data, remove: remove})
 	}
 	slices.SortFunc(fields, func(a, b requestField) int { return compareField(a.Field, b.Field) })
 	return fields, nil
