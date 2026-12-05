@@ -12,7 +12,7 @@ The reference platforms' tested feature subsets and evidence are listed in the [
 
 `example.mock` renders a synthetic device-name preview for platform `mock`, release `fixture-v1`, transport `offline`, and scoped mode. It reports unknown device state.
 
-`linux.frr` renders Linux interface settings and FRRouting IPv4 static routes for its qualified offline profile. Its local Linux discovery profile observes administrative state, MTU, and IPv4 addresses on bound interfaces. [Linux/FRRouting rendering](compatibility/linux-frr-render.md), [Linux interface observation](compatibility/linux-interface-observation.md)
+`linux.frr` renders Linux interface settings and FRRouting IPv4 static routes for its qualified offline profile. Its local discovery profiles observe bound Linux interfaces and configured FRRouting IPv4 static routes in the default routing context. [Linux/FRRouting rendering](compatibility/linux-frr-render.md), [Linux interface observation](compatibility/linux-interface-observation.md), [FRRouting static route observation](compatibility/frr-static-route-observation.md)
 
 `nokia.srlinux` renders IPv4 interface and static route configuration for the 7220 IXR-D3 lab on the pinned SR Linux release. [SR Linux coverage](compatibility/srlinux-render.md)
 

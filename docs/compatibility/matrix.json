@@ -44,6 +44,20 @@
       "evidence": ["linux-interface-contract", "linux-interface-lab"]
     },
     {
+      "driver": "linux.frr",
+      "platform": "linux-frr",
+      "osRelease": "10.5.1-1ubuntu4.1",
+      "feature": "static-route",
+      "transport": "local-frr-vty",
+      "operation": "discover",
+      "mode": "scoped",
+      "certification": "observed",
+      "result": "pass",
+      "recovery": "not-tested",
+      "coverage": ["ipv4-default-context", "direct-ipv4-gateway", "explicit-native-egress", "configured-inactive-routes"],
+      "evidence": ["frr-route-contract", "frr-route-lab"]
+    },
+    {
       "driver": "nokia.srlinux",
       "platform": "srlinux-ixr-d3",
       "osRelease": "25.10.5-111",
@@ -96,6 +110,19 @@
     "linux-interface-lab": {
       "kind": "lab",
       "path": "docs/compatibility/linux-interface-observation.md",
+      "checkedOn": "2026-12-05",
+      "result": "pass"
+    },
+    "frr-route-contract": {
+      "kind": "contract",
+      "path": "internal/drivers/linuxfrr/route_observation_test.go",
+      "test": "TestNormalizeFRRStaticRoute",
+      "checkedOn": "2026-12-05",
+      "result": "pass"
+    },
+    "frr-route-lab": {
+      "kind": "lab",
+      "path": "docs/compatibility/frr-static-route-observation.md",
       "checkedOn": "2026-12-05",
       "result": "pass"
     },

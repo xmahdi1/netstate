@@ -50,12 +50,16 @@ func NewLocalInterfaceOpener(device intent.CanonicalDevice, fingerprint, ipPath 
 // NamespaceFingerprint identifies the current network namespace for enrollment.
 // The Linux boot ID prevents reuse across boots.
 func NamespaceFingerprint() (string, error) {
+	return namespaceFingerprint("/proc/thread-self/ns/net")
+}
+
+func namespaceFingerprint(path string) (string, error) {
 	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	if err != nil {
 		return "", discovery.ErrReadFailed
 	}
 	var namespace unix.Stat_t
-	if err := unix.Stat("/proc/thread-self/ns/net", &namespace); err != nil {
+	if err := unix.Stat(path, &namespace); err != nil {
 		return "", discovery.ErrReadFailed
 	}
 	return fmt.Sprintf("%s:%d:%d", strings.TrimSpace(string(boot)), namespace.Dev, namespace.Ino), nil
