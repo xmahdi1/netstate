@@ -10,16 +10,16 @@ if [[ ${1:-} != --inside ]]; then
     mode=${1:-test}
     input=
     case "$mode" in
-        test|shell) [[ $# -le 1 ]] || fail 'Usage: run.sh [test|shell|render REPORT|observe TEST_BINARY|apply TEST_BINARY]' ;;
+        test|shell) [[ $# -le 1 ]] || fail 'Usage: run.sh [test|shell|render REPORT|observe TEST_BINARY|apply TEST_BINARY|assert TEST_BINARY]' ;;
         render)
             [[ $# -eq 2 && -f $2 ]] || fail 'Usage: run.sh render REPORT'
             input=$(realpath -- "$2")
             ;;
-        observe|apply)
+        observe|apply|assert)
             [[ $# -eq 2 && -f $2 && -x $2 ]] || fail "Usage: run.sh $mode TEST_BINARY"
             input=$(realpath -- "$2")
             ;;
-        *) fail 'Usage: run.sh [test|shell|render REPORT|observe TEST_BINARY|apply TEST_BINARY]' ;;
+        *) fail 'Usage: run.sh [test|shell|render REPORT|observe TEST_BINARY|apply TEST_BINARY|assert TEST_BINARY]' ;;
     esac
     [[ $EUID -eq 0 ]] || fail 'Run as root on the disposable Linux lab host.'
     [[ $mode != shell || -t 0 ]] || fail 'Shell mode requires a terminal.'
@@ -243,6 +243,17 @@ else
     frr_cli router-b -c 'configure terminal' -c 'ip route 192.0.2.0/24 203.0.113.1'
 fi
 wait_for_routes
+if [[ $2 == assert ]]; then
+    for phase in reachable blocked restored; do
+        case "$phase" in
+            blocked) ip -n router-a -4 route add blackhole 198.51.100.10/32 ;;
+            restored) ip -n router-a -4 route del blackhole 198.51.100.10/32 ;;
+        esac
+        NETSTATE_ASSERTION_PHASE="$phase" NETSTATE_ASSERTION_OUTER_NET="$3" \
+            "$5" -test.run '^TestNetworkAssertionsLab$' -test.timeout=20s -test.v
+    done
+    exit
+fi
 if [[ $2 == render ]]; then
     printf 'PASS: Both routers accepted the generated Linux interface and FRRouting configuration.\n'
 fi

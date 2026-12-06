@@ -31,7 +31,7 @@ test:
 	$(GO) test ./...
 
 test-offline:
-	CGO_ENABLED=0 $(GO) test -count=1 -exec 'sh "$(CURDIR)/scripts/check-offline.sh"' ./cmd/netstate ./internal/intent ./internal/compiler ./internal/driver ./internal/drivers/... ./internal/app ./internal/planner ./internal/preflight ./internal/execution ./internal/state
+	CGO_ENABLED=0 $(GO) test -count=1 -exec 'sh "$(CURDIR)/scripts/check-offline.sh"' ./cmd/netstate ./internal/intent ./internal/compiler ./internal/driver ./internal/drivers/... ./internal/app ./internal/planner ./internal/preflight ./internal/execution ./internal/state ./internal/assertion
 
 fuzz-smoke:
 	$(GO) test ./internal/intent -run '^$$' -fuzz '^FuzzJSONDevice$$' -fuzztime=3s -parallel=2

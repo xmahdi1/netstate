@@ -59,6 +59,18 @@ rmdir "$lab_dir"
 
 The test creates, changes, and removes one IPv4 route. It checks the running configuration and kernel route after each change. The script also verifies the existing client and operator paths.
 
+## Test network assertions
+
+~~~sh
+lab_dir=$(mktemp -d)
+go test -c -o "$lab_dir/assertion.test" ./internal/assertion
+sudo ./labs/open/run.sh assert "$lab_dir/assertion.test"
+rm "$lab_dir/assertion.test"
+rmdir "$lab_dir"
+~~~
+
+The test checks client traffic, the separate operator path, the installed route, and the client's neighbor entry. A temporary discard route blocks client traffic while both control probes still pass. The final phase verifies that removing the discard route restores the path.
+
 ## Inspect and clean up
 
 ~~~sh

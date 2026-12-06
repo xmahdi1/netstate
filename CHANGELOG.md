@@ -45,3 +45,4 @@
 - Added an internal FRRouting writer for exact default-context IPv4 static routes.
 - Added a verified gNMI Set session with separate credentials and exact write-path limits.
 - Added internal SR Linux writes for enrolled interface settings and IPv4 static routes.
+- Added network checks for reachability, management, routes, and neighbors from enrolled vantage points.
