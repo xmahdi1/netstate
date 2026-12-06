@@ -90,6 +90,11 @@ func (r *Runner) Apply(ctx context.Context, approval preflight.Approval, request
 }
 
 func (r *Runner) applySchedule(ctx context.Context, run state.ExecutionRun, steps []preflight.Step, validUntil time.Time, authorize func(context.Context, int) error) error {
+	interrupted, err := r.dispatchSchedule(ctx, run, steps, validUntil, authorize)
+	return finish(ctx, run, interrupted, err)
+}
+
+func (r *Runner) dispatchSchedule(ctx context.Context, run state.ExecutionRun, steps []preflight.Step, validUntil time.Time, authorize func(context.Context, int) error) (bool, error) {
 	intents := make([]state.OperationIntent, len(steps))
 	for i, step := range steps {
 		intents[i] = state.OperationIntent{
@@ -97,7 +102,7 @@ func (r *Runner) applySchedule(ctx context.Context, run state.ExecutionRun, step
 		}
 	}
 	if err := run.Prepare(ctx, intents); err != nil {
-		return finish(ctx, run, false, errors.Join(ErrJournal, err))
+		return false, errors.Join(ErrJournal, err)
 	}
 
 	dispatch, stop := context.WithDeadline(ctx, validUntil)
@@ -140,7 +145,7 @@ func (r *Runner) applySchedule(ctx context.Context, run state.ExecutionRun, step
 			first++
 		}
 	}
-	return finish(ctx, run, interrupted, result)
+	return interrupted, result
 }
 
 // Batch selection follows the reviewed order among ready operations. Only

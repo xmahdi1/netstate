@@ -88,6 +88,39 @@ func TestMigrationPreservesExistingIDs(t *testing.T) {
 	openTestStore(t, dir)
 }
 
+func TestRecoveryMigrationPreservesVersionFourJournal(t *testing.T) {
+	dir := privateTestDirectory(t)
+	device := resource(intent.DeviceKind, "existing")
+	prepareVersionOne(t, dir, device)
+	db := rawDatabase(t, dir)
+	execFixture(t, db, metadataSchema)
+	execFixture(t, db, observationSchema)
+	execFixture(t, db, journalSchema)
+	execFixture(t, db, "PRAGMA user_version = 4")
+	digest := sha256.Sum256([]byte("previous plan"))
+	op := sha256.Sum256([]byte("previous operation"))
+	created := time.Date(2026, 12, 4, 23, 30, 0, 0, time.UTC).Format(time.RFC3339)
+	target, err := deviceKey(workspace, device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	execFixture(t, db, "INSERT INTO plan (digest, created_at) VALUES (?, ?)", digest[:], created)
+	execFixture(t, db, "INSERT INTO execution_run (id, plan_digest, created_at, prepared, finished_at) VALUES (9, ?, ?, 1, ?)",
+		digest[:], created, created)
+	execFixture(t, db, `INSERT INTO execution_operation
+		(run_id, position, device, resource, intent_digest, status, started_at, result_at)
+		VALUES (9, 0, ?, ?, ?, 'applied', ?, ?)`, target, target, op[:], created, created)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store := openTestStore(t, dir)
+	journal, err := store.ExecutionJournal(t.Context(), 9)
+	if err != nil || journal.Plan != digest || journal.Recovery != "" || journal.RecoveryOf != 0 ||
+		len(journal.Operations) != 1 || journal.Operations[0].Digest != op || journal.Operations[0].Status != OperationApplied {
+		t.Fatalf("migration altered the prior journal: %+v, %v", journal, err)
+	}
+}
+
 func TestReadOnlyOpenDoesNotUpgradeOrAllowWrites(t *testing.T) {
 	dir := privateTestDirectory(t)
 	prepareVersionOne(t, dir, resource(intent.DeviceKind, "existing"))
