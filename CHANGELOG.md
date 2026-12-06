@@ -39,3 +39,4 @@
 - Added `discover` for explicitly enrolled Linux lab interfaces and FRRouting static routes.
 - Added `plan` and `drift` from saved observations, with exportable plan previews and errors for missing or stale snapshots.
 - Added execution preflight checks for exact plan approvals, fresh observations, trusted target profiles, and management reachability.
+- Added a durable execution journal that blocks a second apply and retains uncertain outcomes after a restart.

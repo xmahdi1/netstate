@@ -47,6 +47,29 @@ func TestMigrationPreservesLegacySnapshotAndOwnership(t *testing.T) {
 	}
 }
 
+func TestJournalMigrationPreservesVersionThreePlan(t *testing.T) {
+	dir := privateTestDirectory(t)
+	prepareVersionOne(t, dir, resource(intent.DeviceKind, "existing"))
+	db := rawDatabase(t, dir)
+	execFixture(t, db, metadataSchema)
+	execFixture(t, db, observationSchema)
+	execFixture(t, db, "PRAGMA user_version = 3")
+	digest := sha256.Sum256([]byte("existing plan"))
+	created := time.Date(2026, 12, 4, 23, 30, 0, 0, time.UTC)
+	execFixture(t, db, "INSERT INTO plan (digest, created_at) VALUES (?, ?)", digest[:], created.Format(time.RFC3339))
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store := openTestStore(t, dir)
+	got, err := store.Plan(t.Context(), digest)
+	if err != nil || got != (Plan{Digest: digest, CreatedAt: created}) {
+		t.Fatalf("plan after migration: %+v, %v", got, err)
+	}
+	run, err := store.BeginExecution(t.Context(), digest)
+	wantJournalError(t, err, nil)
+	wantJournalError(t, run.Finish(t.Context()), nil)
+}
+
 func TestMigrationPreservesExistingIDs(t *testing.T) {
 	dir := privateTestDirectory(t)
 	device := resource(intent.DeviceKind, "existing")
