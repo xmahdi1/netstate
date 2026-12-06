@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"slices"
 	"sync"
 	"time"
 
@@ -30,7 +29,7 @@ var (
 // device. Execute uses the verified channel and makes one attempt. Both methods
 // must honor the context so the executor can drain workers before releasing the lock.
 type Writer interface {
-	CheckStep(context.Context, preflight.Step) error
+	CheckStep(context.Context, driver.WritePrecondition) error
 	driver.Executor
 }
 
@@ -205,10 +204,12 @@ func (r *Runner) applyStep(ctx context.Context, run state.ExecutionRun, position
 		result.err = err
 		return result
 	}
-	check := step
+	check := driver.WritePrecondition{
+		Request: step.Request, Field: step.Field.Name, NativeIndex: step.NativeIndex,
+		Fingerprint: step.Fingerprint, Baseline: bytes.Clone(step.Baseline),
+		ReferencesRequired: step.ReferencesRequired, HighRisk: step.Risk == planner.RiskHigh,
+	}
 	check.Request.Operation.Payload = bytes.Clone(step.Request.Operation.Payload)
-	check.DependsOn = slices.Clone(step.DependsOn)
-	check.Baseline = bytes.Clone(step.Baseline)
 	if err := r.writer.CheckStep(ctx, check); err != nil {
 		result.err = errors.Join(ErrPrecondition, contextFailure(ctx, err))
 		return result
