@@ -243,6 +243,16 @@ func TestPreflightChecksApprovedPlanAndReturnsOnlyBoundOperations(t *testing.T) 
 		string(operations[0].Operation.Payload) != `{"mtu":1500}` || operations[0].Operation.Preview != "" {
 		t.Fatalf("unexpected operations: %+v, %v", operations, err)
 	}
+	steps, err := prepared.Schedule(f.now)
+	if err != nil || len(steps) != 1 || steps[0].Digest == (planner.PlanDigest{}) ||
+		steps[0].Fingerprint != f.verifier.fresh.Fingerprint || string(steps[0].Baseline) != "1400" {
+		t.Fatalf("unexpected schedule: %+v, %v", steps, err)
+	}
+	steps[0].Baseline[0] = '!'
+	again, err := prepared.Schedule(f.now)
+	if err != nil || string(again[0].Baseline) != "1400" {
+		t.Fatalf("prepared baseline was mutable: %+v, %v", again, err)
+	}
 	f.request.Native[f.field][0].Payload[0] = '!'
 	operations[0].Operation.Payload[0] = '!'
 	operations, err = prepared.Operations(f.now)
@@ -254,6 +264,37 @@ func TestPreflightChecksApprovedPlanAndReturnsOnlyBoundOperations(t *testing.T) 
 	}
 	if f.driver.calls != 0 || f.verifier.readChecks != 1 || f.verifier.writeChecks != 1 {
 		t.Fatal("expected read-only checks and no execution")
+	}
+}
+
+func TestCheckedScheduleKeepsNativeOrderAndReviewedDependencies(t *testing.T) {
+	f := fixture(t)
+	want := f.plan.Native[f.field][0]
+	f.plan.Native[f.field] = append(f.plan.Native[f.field], want)
+	other := f.field
+	other.Name = "description"
+	f.plan.Inputs.Desired.Management.Ownership[0].Fields = []intent.ManagedField{"description", "mtu"}
+	first := f.plan.Schedule.Changes[0]
+	second := planner.ScheduledChange{
+		Change:    planner.Change{Field: other, Kind: driver.ChangeUpdate, Before: json.RawMessage(`"prior"`), After: json.RawMessage(`"desired"`)},
+		DependsOn: []planner.Field{first.Field}, Risk: planner.RiskLow, RiskReason: planner.DescriptionOnly,
+	}
+	f.plan.Schedule.Changes = append(f.plan.Schedule.Changes, second)
+	f.plan.Native[other] = []driver.NativeOperation{{Resource: other.Resource, Kind: "set-description", Payload: json.RawMessage(`{"description":"desired"}`)}}
+	f.apply[other] = f.apply[f.field]
+	artifact, err := planner.NewExecutionArtifact(f.key, f.plan, f.apply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	review, err := artifact.Review()
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps, err := f.gate.checkOperations(review, f.request)
+	if err != nil || len(steps) != 3 || len(steps[0].DependsOn) != 0 ||
+		!slices.Equal(steps[1].DependsOn, []int{0}) || !slices.Equal(steps[2].DependsOn, []int{1}) ||
+		steps[2].Field != other || steps[1].NativeIndex != 1 {
+		t.Fatalf("checked schedule = %+v, %v", steps, err)
 	}
 }
 
