@@ -10,16 +10,16 @@ if [[ ${1:-} != --inside ]]; then
     mode=${1:-test}
     input=
     case "$mode" in
-        test|shell) [[ $# -le 1 ]] || fail 'Usage: run.sh [test|shell|render REPORT]' ;;
+        test|shell) [[ $# -le 1 ]] || fail 'Usage: run.sh [test|shell|render REPORT|observe TEST_BINARY|apply TEST_BINARY]' ;;
         render)
             [[ $# -eq 2 && -f $2 ]] || fail 'Usage: run.sh render REPORT'
             input=$(realpath -- "$2")
             ;;
-        observe)
-            [[ $# -eq 2 && -f $2 && -x $2 ]] || fail 'Usage: run.sh observe TEST_BINARY'
+        observe|apply)
+            [[ $# -eq 2 && -f $2 && -x $2 ]] || fail "Usage: run.sh $mode TEST_BINARY"
             input=$(realpath -- "$2")
             ;;
-        *) fail 'Usage: run.sh [test|shell|render REPORT|observe TEST_BINARY]' ;;
+        *) fail 'Usage: run.sh [test|shell|render REPORT|observe TEST_BINARY|apply TEST_BINARY]' ;;
     esac
     [[ $EUID -eq 0 ]] || fail 'Run as root on the disposable Linux lab host.'
     [[ $mode != shell || -t 0 ]] || fail 'Shell mode requires a terminal.'
@@ -225,6 +225,18 @@ elif [[ $2 == observe ]]; then
         ip netns exec router-a env NETSTATE_FRR_OBSERVATION_SOCKET_DIR=/run/frr/router-a NETSTATE_FRR_OBSERVATION_PHASE="$phase" \
             "$5" -test.run '^TestFRRStaticRouteObservationLab$' -test.timeout=50s -test.v
     done
+    exit
+elif [[ $2 == apply ]]; then
+    address router-a transit 203.0.113.5/30
+    address router-b transit 203.0.113.6/30
+    frr_cli router-a -c 'configure terminal' -c 'ip route 198.51.100.0/24 203.0.113.2 transit'
+    frr_cli router-b -c 'configure terminal' -c 'ip route 192.0.2.0/24 203.0.113.1 transit'
+    wait_for_routes
+    ip netns exec router-a env NETSTATE_FRR_APPLY_SOCKET_DIR=/run/frr/router-a NETSTATE_FRR_APPLY_OUTER_NET="$3" \
+        "$5" -test.run '^TestFRRStaticRouteApplyLab$' -test.timeout=50s -test.v
+    wait_for_routes
+    ping_from client-a 198.51.100.10 >/dev/null || fail 'The existing data path changed during the route test.'
+    ping_from operator 198.18.1.2 >/dev/null || fail 'Management path to router A failed.'
     exit
 else
     frr_cli router-a -c 'configure terminal' -c 'ip route 198.51.100.0/24 203.0.113.2'

@@ -1,6 +1,6 @@
 # Linux and FRRouting lab
 
-This lab checks Linux VLAN isolation and IPv4 forwarding through two FRRouting routers. All links are created between disposable Linux network namespaces. The lab runs without the NetState binary or device credentials.
+This lab checks Linux VLAN isolation and IPv4 forwarding through two FRRouting routers. All links are created between disposable Linux network namespaces. The default test mode runs without the NetState binary or device credentials.
 
 ## Prerequisites
 
@@ -46,6 +46,18 @@ sudo ./labs/open/run.sh render bin/open-lab.json
 ~~~
 
 The lab checks that the report contains exactly the expected native lines for the two routers before sending them to iproute2 and FRRouting. It then verifies the resulting interface state, routes, and forwarding. NetState compiles the report offline. The lab owns all configuration changes inside its disposable namespaces.
+
+## Test static route changes
+
+~~~sh
+lab_dir=$(mktemp -d)
+go test -c -o "$lab_dir/frr.test" ./internal/drivers/linuxfrr
+sudo ./labs/open/run.sh apply "$lab_dir/frr.test"
+rm "$lab_dir/frr.test"
+rmdir "$lab_dir"
+~~~
+
+The test creates, changes, and removes one IPv4 route. It checks the running configuration and kernel route after each change. The script also verifies the existing client and operator paths.
 
 ## Inspect and clean up
 

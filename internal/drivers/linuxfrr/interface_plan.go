@@ -3,7 +3,6 @@ package linuxfrr
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"net/netip"
 	"slices"
@@ -54,13 +53,13 @@ func planInterface(ctx context.Context, request driver.PlanRequest) ([]driver.Na
 		if !ok || request.Change != driver.ChangeUpdate {
 			return nil, driver.ErrUnsupportedFeature
 		}
-		return singleInterfaceOperation(setInterfaceAdmin, request.Resource, change)
+		return singleNativeOperation(setInterfaceAdmin, request.Resource, change)
 	case "mtu":
 		change, ok := readInterfaceChange(before.Value, after.Value, validMTU)
 		if !ok || request.Change != driver.ChangeUpdate {
 			return nil, driver.ErrUnsupportedFeature
 		}
-		return singleInterfaceOperation(setInterfaceMTU, request.Resource, change)
+		return singleNativeOperation(setInterfaceMTU, request.Resource, change)
 	case "ipv4":
 		initial, ok := interfaceAddresses(before)
 		if !ok {
@@ -99,14 +98,6 @@ func readInterfaceChange[V comparable](before, after []byte, valid func(V) bool)
 	errBefore := jsonv2.Unmarshal(before, &change.Before)
 	errAfter := jsonv2.Unmarshal(after, &change.After)
 	return change, errBefore == nil && errAfter == nil && valid(change.Before) && valid(change.After) && change.Before != change.After
-}
-
-func singleInterfaceOperation(kind string, resource intent.ResourceID, change any) ([]driver.NativeOperation, error) {
-	payload, err := json.Marshal(change)
-	if err != nil {
-		return nil, err
-	}
-	return []driver.NativeOperation{{Kind: kind, Resource: resource, Payload: payload}}, nil
 }
 
 func interfaceAddresses(observed driver.ObservedField) ([]netip.Prefix, bool) {
@@ -156,7 +147,7 @@ func planInterfaceAddresses(resource intent.ResourceID, initial, desired []netip
 		if !canRemoveAddress(current, address) {
 			return nil, driver.ErrUnsupportedFeature
 		}
-		operation, err := singleInterfaceOperation(removeInterfaceIPv4, resource, interfaceAddressChange{Before: current, Address: address})
+		operation, err := singleNativeOperation(removeInterfaceIPv4, resource, interfaceAddressChange{Before: current, Address: address})
 		if err != nil {
 			return nil, err
 		}
@@ -167,7 +158,7 @@ func planInterfaceAddresses(resource intent.ResourceID, initial, desired []netip
 		if slices.Contains(current, address) {
 			continue
 		}
-		operation, err := singleInterfaceOperation(addInterfaceIPv4, resource, interfaceAddressChange{Before: current, Address: address})
+		operation, err := singleNativeOperation(addInterfaceIPv4, resource, interfaceAddressChange{Before: current, Address: address})
 		if err != nil {
 			return nil, err
 		}

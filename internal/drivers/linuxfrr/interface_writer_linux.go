@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/netip"
 	"os/exec"
@@ -214,10 +213,6 @@ func (w *LocalInterfaceWriter) prepare(request driver.OperationRequest) (interfa
 		return interfaceWrite{}, discovery.ErrDenied
 	}
 	return result, nil
-}
-
-func decodeWrite(data []byte, value any) bool {
-	return jsonv2.Unmarshal(data, value, jsonv2.RejectUnknownMembers(true)) == nil
 }
 
 func interfaceValues(resource intent.ResourceID, field intent.ManagedField, before, after any) (driver.ObservedField, driver.ObservedField) {
