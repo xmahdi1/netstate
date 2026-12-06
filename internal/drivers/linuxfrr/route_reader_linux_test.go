@@ -203,6 +203,9 @@ func TestFRRStaticRouteObservationLab(t *testing.T) {
 	if _, err := missingSocket.OpenReadOnly(t.Context(), request.Target); !errors.Is(err, discovery.ErrReadFailed) {
 		t.Fatalf("missing socket: got %v, want failed read", err)
 	}
+	if got := nativeRead(t, "vtysh", "--vty_socket", socketDir, "-c", "show running-config"); got != config {
+		t.Fatal("route discovery changed the running configuration")
+	}
 	t.Logf("%s route matched native configuration and kernel readback", phase)
 }
 
