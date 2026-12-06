@@ -21,6 +21,7 @@ import (
 
 const planVersion = "netstate.io/plan/v1alpha1"
 const executionPlanVersion = "netstate.io/execution-plan/v1alpha1"
+const recoveryPlanVersion = "netstate.io/recovery-plan/v1alpha1"
 const maxPlanSize = 16 << 20
 
 var (
@@ -113,14 +114,15 @@ type PlanProposal struct {
 }
 
 type PlanReview struct {
-	APIVersion  string         `json:"apiVersion"`
-	Binding     PlanBinding    `json:"binding"`
-	CreatedAt   time.Time      `json:"createdAt"`
-	ExpiresAt   time.Time      `json:"expiresAt"`
-	PreviewOnly bool           `json:"previewOnly"`
-	Changes     []PlanChange   `json:"changes"`
-	Proposals   []PlanProposal `json:"proposals,omitempty"`
-	Blockers    []Blocker      `json:"blockers"`
+	APIVersion  string           `json:"apiVersion"`
+	Binding     PlanBinding      `json:"binding"`
+	CreatedAt   time.Time        `json:"createdAt"`
+	ExpiresAt   time.Time        `json:"expiresAt"`
+	PreviewOnly bool             `json:"previewOnly"`
+	Changes     []PlanChange     `json:"changes"`
+	Proposals   []PlanProposal   `json:"proposals,omitempty"`
+	Blockers    []Blocker        `json:"blockers"`
+	Recovery    *RecoveryBinding `json:"recovery,omitempty"`
 }
 
 type planFile struct {
@@ -137,10 +139,10 @@ type PlanArtifact struct {
 }
 
 func NewPlanArtifact(key PlanKey, request PlanRequest) (PlanArtifact, error) {
-	return newPlanArtifact(key, request, nil)
+	return newPlanArtifact(key, request, nil, nil)
 }
 
-func newPlanArtifact(key PlanKey, request PlanRequest, apply map[Field]driver.CapabilityRequest) (PlanArtifact, error) {
+func newPlanArtifact(key PlanKey, request PlanRequest, apply map[Field]driver.CapabilityRequest, recovery *RecoveryBinding) (PlanArtifact, error) {
 	binding, err := bindPlanInputs(key, request.Inputs)
 	if err != nil {
 		return PlanArtifact{}, err
@@ -179,7 +181,7 @@ func newPlanArtifact(key PlanKey, request PlanRequest, apply map[Field]driver.Ca
 	})
 	review := PlanReview{
 		APIVersion: planVersion, Binding: binding, CreatedAt: request.CreatedAt.UTC(),
-		ExpiresAt: request.ExpiresAt.UTC(), PreviewOnly: true, Changes: changes, Proposals: proposals, Blockers: blockers,
+		ExpiresAt: request.ExpiresAt.UTC(), PreviewOnly: true, Changes: changes, Proposals: proposals, Blockers: blockers, Recovery: recovery,
 	}
 	if apply != nil {
 		if err := bindExecution(&review, request.Inputs.Desired, apply); err != nil {
@@ -217,11 +219,11 @@ func (artifact PlanArtifact) Review() (PlanReview, error) {
 	}
 	switch review.APIVersion {
 	case planVersion:
-		if !review.PreviewOnly || slices.ContainsFunc(review.Changes, func(change PlanChange) bool { return change.Apply != nil }) {
+		if !review.PreviewOnly || review.Recovery != nil || slices.ContainsFunc(review.Changes, func(change PlanChange) bool { return change.Apply != nil }) {
 			return PlanReview{}, ErrInvalidPlan
 		}
-	case executionPlanVersion:
-		if review.PreviewOnly || !validExecutionReview(review) {
+	case executionPlanVersion, recoveryPlanVersion:
+		if review.PreviewOnly || (review.APIVersion == recoveryPlanVersion) != (review.Recovery != nil) || !validExecutionReview(review) {
 			return PlanReview{}, ErrInvalidPlan
 		}
 	default:
@@ -273,11 +275,25 @@ func (artifact PlanArtifact) CheckFreshness(now time.Time, key PlanKey, current 
 	if now.Before(review.CreatedAt) || !now.Before(review.ExpiresAt) {
 		return ErrStalePlan
 	}
+	return matchPlanInputs(key, current, review.Binding)
+}
+
+// CheckInputs checks archival inputs for a source plan. Authorization to
+// dispatch still requires CheckFreshness on the exact new plan.
+func (artifact PlanArtifact) CheckInputs(key PlanKey, current PlanInputs) error {
+	review, err := artifact.Review()
+	if err != nil {
+		return err
+	}
+	return matchPlanInputs(key, current, review.Binding)
+}
+
+func matchPlanInputs(key PlanKey, current PlanInputs, reviewed PlanBinding) error {
 	binding, err := bindPlanInputs(key, current)
 	if err != nil {
 		return ErrStalePlan
 	}
-	expected, err := canonicalPlanJSON(review.Binding)
+	expected, err := canonicalPlanJSON(reviewed)
 	if err != nil {
 		return err
 	}
