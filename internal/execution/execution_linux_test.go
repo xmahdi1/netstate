@@ -19,11 +19,11 @@ import (
 )
 
 type fixtureWriter struct {
-	check func(context.Context, preflight.Step) error
+	check func(context.Context, driver.WritePrecondition) error
 	write func(context.Context, driver.OperationRequest) (driver.MutationResult, error)
 }
 
-func (w fixtureWriter) CheckStep(ctx context.Context, step preflight.Step) error {
+func (w fixtureWriter) CheckStep(ctx context.Context, step driver.WritePrecondition) error {
 	if w.check != nil {
 		return w.check(ctx, step)
 	}
@@ -100,7 +100,7 @@ func TestExecutionCancellationAndTimeoutBoundaries(t *testing.T) {
 				runner.options.OperationTimeout = 150 * time.Millisecond
 			}
 			runner.writer = fixtureWriter{
-				check: func(ctx context.Context, _ preflight.Step) error {
+				check: func(ctx context.Context, _ driver.WritePrecondition) error {
 					if test.beforeSend {
 						return stop(ctx)
 					}

@@ -71,21 +71,28 @@ func (o *LocalInterfaceOpener) OpenReadOnly(ctx context.Context, target driver.T
 	if target != o.target {
 		return nil, discovery.ErrDenied
 	}
+	if err := o.checkRelease(ctx); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	return &localInterfaceSession{opener: o, ctx: ctx, cancel: cancel}, nil
+}
+
+func (o *LocalInterfaceOpener) checkRelease(ctx context.Context) error {
 	version, err := o.read(ctx, "-Version")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	var kernel unix.Utsname
 	if err := unix.Uname(&kernel); err != nil {
-		return nil, discovery.ErrReadFailed
+		return discovery.ErrReadFailed
 	}
 	tool, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(string(version)), "ip utility, iproute2-"), ",")
 	release := driver.OSRelease(unix.ByteSliceToString(kernel.Release[:]) + "+iproute2-" + tool)
 	if release != interfaceRelease {
-		return nil, discovery.ErrIdentityMismatch
+		return discovery.ErrIdentityMismatch
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	return &localInterfaceSession{opener: o, ctx: ctx, cancel: cancel}, nil
+	return nil
 }
 
 func (o *LocalInterfaceOpener) read(ctx context.Context, args ...string) ([]byte, error) {

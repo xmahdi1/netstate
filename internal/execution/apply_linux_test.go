@@ -26,7 +26,7 @@ func TestApplyUsesApprovedArtifactAndJournalsBeforeDispatch(t *testing.T) {
 			gate, approval, request, authorizer := approvedFixture(t, store)
 			dispatched := 0
 			writer := fixtureWriter{
-				check: func(_ context.Context, step preflight.Step) error {
+				check: func(_ context.Context, step driver.WritePrecondition) error {
 					if step.Fingerprint != "enrolled-fixture" || string(step.Baseline) != "1400" || step.NativeIndex != 0 {
 						return errors.New("expected bound preconditions")
 					}

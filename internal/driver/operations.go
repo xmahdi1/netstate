@@ -86,6 +86,18 @@ type OperationRequest struct {
 	Operation NativeOperation
 }
 
+// WritePrecondition carries the verified baseline for a native sequence.
+// The adapter checks the current state expected at NativeIndex.
+type WritePrecondition struct {
+	Request            OperationRequest
+	Field              intent.ManagedField
+	NativeIndex        int
+	Fingerprint        string
+	Baseline           json.RawMessage // Nil for confirmed absence.
+	ReferencesRequired bool
+	HighRisk           bool
+}
+
 // Executor applies an approved operation. A lost response after a possible
 // write is OutcomeUnknown and requires reconciliation before another attempt.
 type Executor interface {
