@@ -24,7 +24,10 @@ var observationSchema string
 //go:embed migrations/004_operation_journal.sql
 var journalSchema string
 
-var migrations = [...]string{identitySchema, metadataSchema, observationSchema, journalSchema}
+//go:embed migrations/005_recovery.sql
+var recoverySchema string
+
+var migrations = [...]string{identitySchema, metadataSchema, observationSchema, journalSchema, recoverySchema}
 
 func prepareSchema(ctx context.Context, db *sql.DB, workspace intent.Name, fresh, readOnly bool) error {
 	tx, err := db.BeginTx(ctx, nil)
@@ -99,7 +102,7 @@ func checkTables(ctx context.Context, tx *sql.Tx, version int) error {
 	query := "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('workspace', 'resource')"
 	want := 2
 	switch {
-	case version == 4:
+	case version >= 4:
 		query = "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('workspace', 'resource', 'snapshot', 'ownership', 'plan', 'observation_payload', 'adoption', 'execution_run', 'execution_operation')"
 		want = 9
 	case version >= 3:

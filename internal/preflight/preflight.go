@@ -166,6 +166,7 @@ type Prepared struct {
 	approval   Approval
 	actor      string
 	steps      []Step
+	restored   []baselineRead
 }
 
 func (p Prepared) PlanID() planner.PlanDigest { return p.planID }
@@ -196,6 +197,7 @@ type Step struct {
 	Fingerprint        string
 	Baseline           json.RawMessage // Nil for confirmed absence before the native sequence.
 	ReferencesRequired bool
+	readCapability     driver.CapabilityRequest
 }
 
 func (p Prepared) Schedule(now time.Time) ([]Step, error) {
@@ -292,7 +294,11 @@ func (g *Gate) Check(ctx context.Context, approval Approval, request Request) (P
 	if !approval.validAt(checked, review) {
 		return Prepared{}, ErrApproval
 	}
-	return Prepared{planID: artifact.ID(), checkedAt: checked, validUntil: approval.expiresAt, approval: approval, actor: request.Actor, steps: steps}, nil
+	result := Prepared{planID: artifact.ID(), checkedAt: checked, validUntil: approval.expiresAt, approval: approval, actor: request.Actor, steps: steps}
+	if review.Recovery != nil {
+		result.restored = recoveryReadbacks(review.Changes, steps)
+	}
+	return result, nil
 }
 
 func (a Approval) validAt(now time.Time, review planner.PlanReview) bool {

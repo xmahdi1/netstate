@@ -14,6 +14,8 @@ type ExecutionJournal struct {
 	CreatedAt     time.Time
 	InterruptedAt time.Time
 	FinishedAt    time.Time
+	RecoveryOf    RunID
+	Recovery      RecoveryStatus
 	Operations    []JournalOperation
 }
 
@@ -51,9 +53,12 @@ func (s *Store) ExecutionJournal(ctx context.Context, id RunID) (ExecutionJourna
 	var plan []byte
 	var created string
 	var interrupted, finished sql.NullString
+	var recoveryOf sql.NullInt64
+	var recoveryStatus sql.NullString
 	err = tx.QueryRowContext(ctx, `
-		SELECT plan_digest, prepared, created_at, interrupted_at, finished_at FROM execution_run WHERE id = ?`, id).
-		Scan(&plan, &record.Prepared, &created, &interrupted, &finished)
+		SELECT plan_digest, prepared, created_at, interrupted_at, finished_at, recovery_of, recovery_status
+		FROM execution_run WHERE id = ?`, id).
+		Scan(&plan, &record.Prepared, &created, &interrupted, &finished, &recoveryOf, &recoveryStatus)
 	if err != nil {
 		return ExecutionJournal{}, classify(err)
 	}
@@ -62,6 +67,7 @@ func (s *Store) ExecutionJournal(ctx context.Context, id RunID) (ExecutionJourna
 		return ExecutionJournal{}, ErrCorrupt
 	}
 	copy(record.Plan[:], plan)
+	record.RecoveryOf, record.Recovery = RunID(recoveryOf.Int64), RecoveryStatus(recoveryStatus.String)
 
 	rows, err := tx.QueryContext(ctx, `
 		SELECT position, device, resource, intent_digest, status, started_at, result_at,

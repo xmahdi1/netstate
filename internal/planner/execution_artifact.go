@@ -85,6 +85,11 @@ func validExecutionReview(review PlanReview) bool {
 	}
 	seen := make(map[Field]bool, len(review.Changes))
 	for _, change := range review.Changes {
+		if review.Recovery != nil && (change.Resource.Kind != intent.InterfaceKind || change.Kind != driver.ChangeUpdate ||
+			(change.Name != "adminState" && change.Name != "mtu") || change.ValueDigest != nil ||
+			len(change.Before) == 0 || len(change.After) == 0) {
+			return false
+		}
 		capability := change.Apply
 		if capability == nil || capability.Operation != driver.OperationApply || capability.Mode != binding.Mode ||
 			capability.Platform == "" || capability.OSRelease == "" || capability.Transport == "" || capability.Transport == driver.TransportOffline ||

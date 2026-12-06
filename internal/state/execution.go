@@ -49,6 +49,10 @@ func (r ExecutionRun) ID() RunID { return r.id }
 // coordinates a single local state directory. The plan must be registered.
 // Acquire the lock before checking live preconditions.
 func (s *Store) BeginExecution(ctx context.Context, plan Digest) (ExecutionRun, error) {
+	return s.beginExecution(ctx, plan, 0, Digest{})
+}
+
+func (s *Store) beginExecution(ctx context.Context, plan Digest, source RunID, sourcePlan Digest) (ExecutionRun, error) {
 	if plan == (Digest{}) {
 		return ExecutionRun{}, ErrInvalidRecord
 	}
@@ -61,7 +65,14 @@ func (s *Store) BeginExecution(ctx context.Context, plan Digest) (ExecutionRun, 
 		if locked {
 			return ErrExecutionLocked
 		}
-		result, err := w.tx.ExecContext(ctx, "INSERT INTO execution_run (plan_digest, created_at) VALUES (?, ?)", plan[:], journalTime())
+		var recoveryOf sql.NullInt64
+		if source != 0 {
+			if err := w.checkRecoverySource(source, sourcePlan); err != nil {
+				return err
+			}
+			recoveryOf = sql.NullInt64{Int64: int64(source), Valid: true}
+		}
+		result, err := w.tx.ExecContext(ctx, "INSERT INTO execution_run (plan_digest, created_at, recovery_of) VALUES (?, ?, ?)", plan[:], journalTime(), recoveryOf)
 		if err != nil {
 			return err
 		}
@@ -188,14 +199,18 @@ func (w *Write) finishExecution(id RunID, interrupted bool) error {
 	now := journalTime()
 	err := changeExecution(w.tx.ExecContext(w.ctx, `
 		UPDATE execution_run SET finished_at = ?
-		WHERE id = ? AND finished_at IS NULL AND (interrupted_at IS NOT NULL) = ?
+		WHERE id = ? AND recovery_of IS NULL AND finished_at IS NULL AND (interrupted_at IS NOT NULL) = ?
 			AND NOT EXISTS (SELECT 1 FROM execution_operation WHERE run_id = ?
 				AND (status = 'started' OR (status IN ('unknown', 'partial') AND reconciled_at IS NULL)))`,
 		now, id, interrupted, id))
 	if err != nil {
 		return err
 	}
-	_, err = w.tx.ExecContext(w.ctx, `
+	return w.skipPending(id, now)
+}
+
+func (w *Write) skipPending(id RunID, now string) error {
+	_, err := w.tx.ExecContext(w.ctx, `
 		UPDATE execution_operation SET status = 'skipped', result_at = ?
 		WHERE run_id = ? AND status = 'pending'`, now, id)
 	return err
@@ -216,7 +231,8 @@ func recoverInterruptedRun(ctx context.Context, tx *sql.Tx) error {
 func interruptRun(ctx context.Context, tx *sql.Tx, id RunID) error {
 	now := journalTime()
 	err := changeExecution(tx.ExecContext(ctx, `
-		UPDATE execution_run SET interrupted_at = ?
+		UPDATE execution_run SET interrupted_at = ?,
+			recovery_status = CASE WHEN recovery_of IS NOT NULL THEN 'needs_intervention' END
 		WHERE id = ? AND interrupted_at IS NULL AND finished_at IS NULL`, now, id))
 	if err != nil {
 		return err

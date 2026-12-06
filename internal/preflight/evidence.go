@@ -126,8 +126,46 @@ func (g *Gate) checkEvidence(ctx context.Context, started time.Time, review plan
 	for i := range steps {
 		steps[i].Fingerprint = fingerprints[steps[i].Field.Device]
 		steps[i].Baseline = bytes.Clone(baseline[steps[i].Field])
+		steps[i].readCapability = profiles[steps[i].Field]
 	}
 	return nil
+}
+
+func recoveryReadbacks(changes []planner.PlanChange, steps []Step) []baselineRead {
+	accepted := make(map[planner.Field]Step, len(changes))
+	for _, step := range steps {
+		accepted[step.Field] = step
+	}
+	reads := make([]baselineRead, 0, len(changes))
+	for _, change := range changes {
+		step := accepted[change.Field]
+		reads = append(reads, baselineRead{
+			fingerprint: step.Fingerprint, values: map[planner.Field]json.RawMessage{change.Field: bytes.Clone(change.After)},
+			request: driver.ObservationRequest{
+				Target: driver.Target{Device: change.Device, Capability: step.readCapability},
+				Scope: []intent.ManagedResourceFields{{Device: change.Device, Resource: change.Resource,
+					Fields: []intent.ManagedField{change.Name}}},
+			},
+		})
+	}
+	return reads
+}
+
+// VerifyRecovery checks fresh independent readback against every field in
+// the approved recovery artifact. The caller still holds its write lock.
+func (g *Gate) VerifyRecovery(ctx context.Context, prepared Prepared) error {
+	if prepared.approval.gate != g || prepared.approval.recovery.Run == 0 || len(prepared.restored) == 0 {
+		return ErrApproval
+	}
+	ctx, cancel := context.WithTimeout(ctx, g.timeout)
+	defer cancel()
+	started := g.now()
+	for _, read := range prepared.restored {
+		if err := g.checkFreshRead(ctx, started, read); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
 }
 
 func (g *Gate) checkFreshRead(ctx context.Context, started time.Time, read baselineRead) error {
