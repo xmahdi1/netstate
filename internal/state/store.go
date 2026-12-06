@@ -150,7 +150,8 @@ func connectDatabase(path string, readOnly bool) (*sql.DB, error) {
 	return db, nil
 }
 
-// Close releases the writer lock after outstanding operations return.
+// Close releases the writer lock after outstanding database operations return.
+// Execution callers must stop and join their dispatch workers before closing.
 func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

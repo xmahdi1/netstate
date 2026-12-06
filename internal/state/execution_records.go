@@ -1,0 +1,119 @@
+package state
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"time"
+)
+
+type ExecutionJournal struct {
+	ID            RunID
+	Plan          Digest
+	Prepared      bool
+	CreatedAt     time.Time
+	InterruptedAt time.Time
+	FinishedAt    time.Time
+	Operations    []JournalOperation
+}
+
+type JournalOperation struct {
+	OperationIntent
+	Position     int
+	Status       OperationStatus
+	StartedAt    time.Time
+	ResultAt     time.Time
+	Reconciled   OperationStatus
+	ReconciledAt time.Time
+	Evidence     Digest
+}
+
+// UnfinishedExecution returns the ID of the run holding the workspace lock.
+func (s *Store) UnfinishedExecution(ctx context.Context) (RunID, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var id RunID
+	err := s.db.QueryRowContext(ctx, "SELECT id FROM execution_run WHERE finished_at IS NULL").Scan(&id)
+	return id, classify(err)
+}
+
+// ExecutionJournal reads the run and operation records in one snapshot.
+func (s *Store) ExecutionJournal(ctx context.Context, id RunID) (ExecutionJournal, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return ExecutionJournal{}, classify(err)
+	}
+	defer tx.Rollback()
+
+	record := ExecutionJournal{ID: id}
+	var plan []byte
+	var created string
+	var interrupted, finished sql.NullString
+	err = tx.QueryRowContext(ctx, `
+		SELECT plan_digest, prepared, created_at, interrupted_at, finished_at FROM execution_run WHERE id = ?`, id).
+		Scan(&plan, &record.Prepared, &created, &interrupted, &finished)
+	if err != nil {
+		return ExecutionJournal{}, classify(err)
+	}
+	if len(plan) != len(record.Plan) || record.CreatedAt.UnmarshalText([]byte(created)) != nil ||
+		!readJournalTime(&record.InterruptedAt, interrupted) || !readJournalTime(&record.FinishedAt, finished) {
+		return ExecutionJournal{}, ErrCorrupt
+	}
+	copy(record.Plan[:], plan)
+
+	rows, err := tx.QueryContext(ctx, `
+		SELECT position, device, resource, intent_digest, status, started_at, result_at,
+			reconciled_status, reconciled_at, evidence_digest
+		FROM execution_operation WHERE run_id = ? ORDER BY position`, id)
+	if err != nil {
+		return ExecutionJournal{}, classify(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		op, err := readJournalOperation(s, rows)
+		if err != nil {
+			return ExecutionJournal{}, classify(err)
+		}
+		if op.Position != len(record.Operations) || !record.Prepared {
+			return ExecutionJournal{}, ErrCorrupt
+		}
+		record.Operations = append(record.Operations, op)
+	}
+	if err := rows.Err(); err != nil {
+		return ExecutionJournal{}, classify(err)
+	}
+	return record, nil
+}
+
+func readJournalOperation(s *Store, rows *sql.Rows) (JournalOperation, error) {
+	var op JournalOperation
+	var device, resource string
+	var digest, evidence []byte
+	var started, result, reconciled, resolution sql.NullString
+	err := rows.Scan(&op.Position, &device, &resource, &digest, &op.Status, &started, &result, &resolution, &reconciled, &evidence)
+	if err != nil {
+		return JournalOperation{}, err
+	}
+	if len(digest) != len(op.Digest) || (resolution.Valid && len(evidence) != len(op.Evidence)) ||
+		json.Unmarshal([]byte(device), &op.Device) != nil || json.Unmarshal([]byte(resource), &op.Resource) != nil ||
+		!readJournalTime(&op.StartedAt, started) || !readJournalTime(&op.ResultAt, result) ||
+		!readJournalTime(&op.ReconciledAt, reconciled) {
+		return JournalOperation{}, ErrCorrupt
+	}
+	if key, err := deviceKey(s.workspace, op.Device); err != nil || key != device {
+		return JournalOperation{}, ErrCorrupt
+	}
+	if key, err := resourceKey(s.workspace, op.Resource); err != nil || key != resource {
+		return JournalOperation{}, ErrCorrupt
+	}
+	copy(op.Digest[:], digest)
+	copy(op.Evidence[:], evidence)
+	op.Reconciled = OperationStatus(resolution.String)
+	return op, nil
+}
+
+func readJournalTime(dst *time.Time, value sql.NullString) bool {
+	return !value.Valid || (dst.UnmarshalText([]byte(value.String)) == nil && !dst.IsZero())
+}

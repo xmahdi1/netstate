@@ -21,7 +21,10 @@ var metadataSchema string
 //go:embed migrations/003_observation_adoption.sql
 var observationSchema string
 
-var migrations = [...]string{identitySchema, metadataSchema, observationSchema}
+//go:embed migrations/004_operation_journal.sql
+var journalSchema string
+
+var migrations = [...]string{identitySchema, metadataSchema, observationSchema, journalSchema}
 
 func prepareSchema(ctx context.Context, db *sql.DB, workspace intent.Name, fresh, readOnly bool) error {
 	tx, err := db.BeginTx(ctx, nil)
@@ -84,6 +87,10 @@ func prepareSchema(ctx context.Context, db *sql.DB, workspace intent.Name, fresh
 		if _, err := tx.ExecContext(ctx, "INSERT INTO workspace (singleton, name) VALUES (1, ?)", workspace); err != nil {
 			return err
 		}
+	} else if !readOnly {
+		if err := recoverInterruptedRun(ctx, tx); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -92,6 +99,9 @@ func checkTables(ctx context.Context, tx *sql.Tx, version int) error {
 	query := "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('workspace', 'resource')"
 	want := 2
 	switch {
+	case version == 4:
+		query = "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('workspace', 'resource', 'snapshot', 'ownership', 'plan', 'observation_payload', 'adoption', 'execution_run', 'execution_operation')"
+		want = 9
 	case version >= 3:
 		query = "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('workspace', 'resource', 'snapshot', 'ownership', 'plan', 'observation_payload', 'adoption')"
 		want = 7
