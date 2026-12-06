@@ -30,8 +30,10 @@ var (
 type Action string
 
 const (
-	ApproveAction Action = "approve"
-	ApplyAction   Action = "apply"
+	ApproveAction         Action = "approve"
+	ApplyAction           Action = "apply"
+	ApproveRecoveryAction Action = "approve-recovery"
+	RecoverAction         Action = "recover"
 )
 
 type Authorization struct {
@@ -44,6 +46,7 @@ type Authorization struct {
 	Kind       driver.ChangeKind
 	Capability driver.CapabilityRequest
 	Risk       planner.RiskLevel
+	Recovery   planner.RecoveryBinding
 }
 
 // Authorizer is provided by the trusted application. Actor identities come
@@ -112,9 +115,11 @@ type Approval struct {
 	issuedAt  time.Time
 	expiresAt time.Time
 	highRisk  bool
+	recovery  planner.RecoveryBinding
 }
 
-func (a Approval) PlanID() planner.PlanDigest { return a.planID }
+func (a Approval) PlanID() planner.PlanDigest        { return a.planID }
+func (a Approval) Recovery() planner.RecoveryBinding { return a.recovery }
 
 func (g *Gate) Approve(ctx context.Context, artifact planner.PlanArtifact, request ApprovalRequest) (Approval, error) {
 	review, err := artifact.Review()
@@ -132,6 +137,9 @@ func (g *Gate) Approve(ctx context.Context, artifact planner.PlanArtifact, reque
 	}
 	approval := Approval{gate: g, planID: artifact.ID(), policy: review.Binding.PolicyDigest, actor: request.Actor,
 		issuedAt: now, expiresAt: request.ExpiresAt, highRisk: request.AllowHighRisk}
+	if review.Recovery != nil {
+		approval.recovery = *review.Recovery
+	}
 	if err := g.authorize(ctx, approval, request.Actor, review, ApproveAction); err != nil {
 		return Approval{}, err
 	}
@@ -288,6 +296,9 @@ func (g *Gate) Check(ctx context.Context, approval Approval, request Request) (P
 }
 
 func (a Approval) validAt(now time.Time, review planner.PlanReview) bool {
+	if review.Recovery == nil && a.recovery.Run != 0 || review.Recovery != nil && a.recovery != *review.Recovery {
+		return false
+	}
 	return a.policy == review.Binding.PolicyDigest && !now.Before(review.CreatedAt) &&
 		!now.Before(a.issuedAt) && now.Before(a.expiresAt) && !a.expiresAt.After(review.ExpiresAt)
 }
@@ -308,9 +319,16 @@ func (a Approval) authorize(ctx context.Context, actor string, action Action, fi
 	if (kind == driver.ChangeDelete || risk == planner.RiskHigh) && !a.highRisk {
 		return ErrApproval
 	}
+	if a.recovery.Run != 0 {
+		if action == ApproveAction {
+			action = ApproveRecoveryAction
+		} else {
+			action = RecoverAction
+		}
+	}
 	if err := a.gate.authorizer.Authorize(ctx, Authorization{
 		Action: action, Actor: actor, ApprovedBy: a.actor, PlanID: a.planID,
-		Policy: a.policy, Field: field, Kind: kind, Capability: capability, Risk: risk,
+		Policy: a.policy, Field: field, Kind: kind, Capability: capability, Risk: risk, Recovery: a.recovery,
 	}); err != nil {
 		return checkError(ctx, ErrAuthorization)
 	}

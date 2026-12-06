@@ -46,3 +46,4 @@
 - Added a verified gNMI Set session with separate credentials and exact write-path limits.
 - Added internal SR Linux writes for enrolled interface settings and IPv4 static routes.
 - Added network checks for reachability, management, routes, and neighbors from enrolled vantage points.
+- Added separately approved recovery plans for recorded interface admin-state and MTU updates.

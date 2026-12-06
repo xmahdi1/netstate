@@ -298,6 +298,40 @@ func TestCheckedScheduleKeepsNativeOrderAndReviewedDependencies(t *testing.T) {
 	}
 }
 
+func TestRecoveryApprovalAndDispatchUseRecoveryPolicy(t *testing.T) {
+	f := fixture(t)
+	source := planner.RecoveryBinding{Run: 7, Plan: f.artifact.ID()}
+	recovery, err := planner.NewRecoveryArtifact(f.key, f.plan, f.apply, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.approve.ConfirmedPlanID = recovery.ID()
+	f.request.Artifact = artifactJSON(t, recovery)
+	var actions []Action
+	f.gate.authorizer = testAuthorizer(func(request Authorization) error {
+		if request.Recovery != source || request.PlanID != recovery.ID() {
+			return errors.New("compensation does not match the reviewed source")
+		}
+		actions = append(actions, request.Action)
+		return nil
+	})
+	approval, err := f.gate.Approve(t.Context(), recovery, f.approve)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := f.gate.Check(t.Context(), approval, f.request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := prepared.AuthorizeStep(t.Context(), 0); err != nil {
+		t.Fatal(err)
+	}
+	want := []Action{ApproveRecoveryAction, ApproveRecoveryAction, RecoverAction, ApproveRecoveryAction, RecoverAction, ApproveRecoveryAction, RecoverAction}
+	if !slices.Equal(actions, want) || f.driver.calls != 0 {
+		t.Fatalf("recovery actions = %v, native calls = %d", actions, f.driver.calls)
+	}
+}
+
 func TestApprovalRequiresIssuedArtifactExplicitIDAndRisk(t *testing.T) {
 	f := fixture(t)
 	preview, err := planner.NewPlanArtifact(f.key, f.plan)

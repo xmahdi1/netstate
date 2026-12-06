@@ -70,7 +70,7 @@ func New(gate *preflight.Gate, store *state.Store, writer Writer, options Option
 // ID can be used to inspect outcomes even when Apply returns an error.
 func (r *Runner) Apply(ctx context.Context, approval preflight.Approval, request preflight.Request) (state.RunID, error) {
 	plan := approval.PlanID()
-	if plan == (planner.PlanDigest{}) {
+	if plan == (planner.PlanDigest{}) || approval.Recovery().Run != 0 {
 		return 0, preflight.ErrApproval
 	}
 	run, err := r.store.BeginExecution(ctx, state.Digest(plan))

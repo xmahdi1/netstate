@@ -6,6 +6,7 @@ import (
 
 	"github.com/xmahdi1/netstate/internal/driver"
 	"github.com/xmahdi1/netstate/internal/intent"
+	"github.com/xmahdi1/netstate/internal/state"
 )
 
 // NewExecutionArtifact records an online schedule with an exact write profile
@@ -14,11 +15,28 @@ func NewExecutionArtifact(key PlanKey, request PlanRequest, apply map[Field]driv
 	if len(apply) == 0 || len(apply) != len(request.Schedule.Changes) {
 		return PlanArtifact{}, ErrInvalidPlan
 	}
-	return newPlanArtifact(key, request, apply)
+	return newPlanArtifact(key, request, apply, nil)
+}
+
+// RecoveryBinding identifies the original execution and its exact artifact.
+type RecoveryBinding struct {
+	Run  state.RunID `json:"run"`
+	Plan PlanDigest  `json:"plan"`
+}
+
+// NewRecoveryArtifact builds a separate execution artifact for compensation.
+func NewRecoveryArtifact(key PlanKey, request PlanRequest, apply map[Field]driver.CapabilityRequest, source RecoveryBinding) (PlanArtifact, error) {
+	if len(apply) == 0 || len(apply) != len(request.Schedule.Changes) {
+		return PlanArtifact{}, ErrInvalidPlan
+	}
+	return newPlanArtifact(key, request, apply, &source)
 }
 
 func bindExecution(review *PlanReview, desired intent.CanonicalWorkspace, apply map[Field]driver.CapabilityRequest) error {
 	review.APIVersion = executionPlanVersion
+	if review.Recovery != nil {
+		review.APIVersion = recoveryPlanVersion
+	}
 	review.PreviewOnly = false
 	inventory := make(map[intent.ResourceID]intent.CanonicalDevice, len(desired.Devices))
 	for _, device := range desired.Devices {
@@ -48,6 +66,9 @@ func bindExecution(review *PlanReview, desired intent.CanonicalWorkspace, apply 
 
 func validExecutionReview(review PlanReview) bool {
 	binding := review.Binding
+	if review.Recovery != nil && (review.Recovery.Run <= 0 || review.Recovery.Plan == (PlanDigest{}) || binding.Mode != intent.ModeScoped) {
+		return false
+	}
 	if len(review.Blockers) != 0 || len(review.Proposals) != 0 || len(review.Changes) == 0 ||
 		review.CreatedAt.IsZero() || !review.ExpiresAt.After(review.CreatedAt) ||
 		!validResource(binding.Workspace, binding.Workspace.Name, intent.WorkspaceKind) ||
