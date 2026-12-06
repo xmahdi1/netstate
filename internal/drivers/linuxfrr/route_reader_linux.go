@@ -91,6 +91,14 @@ func (o *LocalStaticRouteOpener) OpenReadOnly(ctx context.Context, target driver
 	if target != o.target {
 		return nil, discovery.ErrDenied
 	}
+	session, err := o.openVerifiedSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return session, nil
+}
+
+func (o *LocalStaticRouteOpener) openVerifiedSession(ctx context.Context) (*localStaticRouteSession, error) {
 	fingerprint, err := NamespaceFingerprint()
 	if err != nil {
 		return nil, err
@@ -145,18 +153,7 @@ func (s *localStaticRouteSession) ReadResource(ctx context.Context, id intent.Re
 	if err := s.ctx.Err(); err != nil {
 		return nil, err
 	}
-	const routePath = "/frr-routing:routing/control-plane-protocols/" +
-		"control-plane-protocol[type='frr-staticd:staticd'][name='staticd'][vrf='default']/" +
-		"frr-staticd:staticd/route-list[prefix='%s'][src-prefix='::/0'][afi-safi='" + ipv4Unicast + "']"
-	command := "show mgmt get-data " + fmt.Sprintf(routePath, prefix) + " datastore running only-config with-defaults all json"
-	config, status, err := s.mgmtd.query(ctx, command)
-	if err != nil {
-		return nil, err
-	}
-	if status != 0 {
-		return nil, discovery.ErrReadFailed
-	}
-	reply, empty, err := decodeConfiguredRoute(config, prefix, s.opener.bindings)
+	reply, empty, err := s.runningRoute(ctx, prefix, false)
 	if err != nil {
 		return nil, err
 	}
@@ -175,6 +172,24 @@ func (s *localStaticRouteSession) ReadResource(ctx context.Context, id intent.Re
 		return nil, discovery.ErrInvalidObservation
 	}
 	return output, nil
+}
+
+func (s *localStaticRouteSession) runningRoute(ctx context.Context, prefix netip.Prefix, configuring bool) (routeReading, bool, error) {
+	const routePath = "/frr-routing:routing/control-plane-protocols/" +
+		"control-plane-protocol[type='frr-staticd:staticd'][name='staticd'][vrf='default']/" +
+		"frr-staticd:staticd/route-list[prefix='%s'][src-prefix='::/0'][afi-safi='" + ipv4Unicast + "']"
+	command := "show mgmt get-data " + fmt.Sprintf(routePath, prefix) + " datastore running only-config with-defaults all json"
+	if configuring {
+		command = "do " + command
+	}
+	config, status, err := s.mgmtd.query(ctx, command)
+	if err != nil {
+		return routeReading{}, false, err
+	}
+	if status != 0 {
+		return routeReading{}, false, discovery.ErrReadFailed
+	}
+	return decodeConfiguredRoute(config, prefix, s.opener.bindings)
 }
 
 func (s *localStaticRouteSession) Close() error {
