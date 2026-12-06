@@ -17,7 +17,7 @@ type baselineRead struct {
 	values      map[planner.Field]json.RawMessage
 }
 
-func (g *Gate) checkEvidence(ctx context.Context, started time.Time, review planner.PlanReview, request Request) error {
+func (g *Gate) checkEvidence(ctx context.Context, started time.Time, review planner.PlanReview, request Request, steps []Step) error {
 	if request.Store == nil || request.SnapshotKeys == nil {
 		return ErrObservation
 	}
@@ -122,6 +122,10 @@ func (g *Gate) checkEvidence(ctx context.Context, started time.Time, review plan
 			(change.Risk == planner.RiskHigh && !evidence.RecoveryReady) {
 			return ErrUnsafe
 		}
+	}
+	for i := range steps {
+		steps[i].Fingerprint = fingerprints[steps[i].Field.Device]
+		steps[i].Baseline = bytes.Clone(baseline[steps[i].Field])
 	}
 	return nil
 }

@@ -4,6 +4,7 @@ package preflight
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -113,6 +114,8 @@ type Approval struct {
 	highRisk  bool
 }
 
+func (a Approval) PlanID() planner.PlanDigest { return a.planID }
+
 func (g *Gate) Approve(ctx context.Context, artifact planner.PlanArtifact, request ApprovalRequest) (Approval, error) {
 	review, err := artifact.Review()
 	if err != nil {
@@ -152,21 +155,77 @@ type Prepared struct {
 	planID     planner.PlanDigest
 	checkedAt  time.Time
 	validUntil time.Time
-	operations []driver.OperationRequest
+	approval   Approval
+	actor      string
+	steps      []Step
 }
 
 func (p Prepared) PlanID() planner.PlanDigest { return p.planID }
 func (p Prepared) ValidUntil() time.Time      { return p.validUntil }
 
 func (p Prepared) Operations(now time.Time) ([]driver.OperationRequest, error) {
-	if now.Before(p.checkedAt) || !now.Before(p.validUntil) {
-		return nil, ErrApproval
+	steps, err := p.Schedule(now)
+	if err != nil {
+		return nil, err
 	}
-	operations := slices.Clone(p.operations)
-	for i := range operations {
-		operations[i].Operation.Payload = bytes.Clone(operations[i].Operation.Payload)
+	operations := make([]driver.OperationRequest, len(steps))
+	for i, step := range steps {
+		operations[i] = step.Request
 	}
 	return operations, nil
+}
+
+// Step is one native operation in the approved schedule. Dependencies are
+// indexes into the schedule, including the preceding operation in a native sequence.
+type Step struct {
+	Field              planner.Field
+	Kind               driver.ChangeKind
+	Risk               planner.RiskLevel
+	NativeIndex        int
+	Request            driver.OperationRequest
+	Digest             planner.PlanDigest
+	DependsOn          []int
+	Fingerprint        string
+	Baseline           json.RawMessage // Nil for confirmed absence before the native sequence.
+	ReferencesRequired bool
+}
+
+func (p Prepared) Schedule(now time.Time) ([]Step, error) {
+	if !p.validAt(now) {
+		return nil, ErrApproval
+	}
+	steps := slices.Clone(p.steps)
+	for i := range steps {
+		steps[i].Request.Operation.Payload = bytes.Clone(steps[i].Request.Operation.Payload)
+		steps[i].DependsOn = slices.Clone(steps[i].DependsOn)
+		steps[i].Baseline = bytes.Clone(steps[i].Baseline)
+	}
+	return steps, nil
+}
+
+// AuthorizeStep checks both actors again just before dispatch.
+func (p Prepared) AuthorizeStep(ctx context.Context, position int) error {
+	if p.approval.gate == nil || !p.validAt(p.approval.gate.now()) || position < 0 || position >= len(p.steps) {
+		return ErrApproval
+	}
+	step := p.steps[position]
+	for _, action := range []Action{ApproveAction, ApplyAction} {
+		actor := p.actor
+		if action == ApproveAction {
+			actor = p.approval.actor
+		}
+		if err := p.approval.authorize(ctx, actor, action, step.Field, step.Kind, step.Risk, step.Request.Target.Capability); err != nil {
+			return err
+		}
+	}
+	if !p.validAt(p.approval.gate.now()) {
+		return ErrApproval
+	}
+	return ctx.Err()
+}
+
+func (p Prepared) validAt(now time.Time) bool {
+	return p.approval.gate != nil && !now.Before(p.checkedAt) && now.Before(p.validUntil)
 }
 
 // Check revalidates the artifact, approval, authorization and device evidence.
@@ -205,11 +264,11 @@ func (g *Gate) Check(ctx context.Context, approval Approval, request Request) (P
 	if err := g.authorize(ctx, approval, request.Actor, review, ApplyAction); err != nil {
 		return Prepared{}, err
 	}
-	operations, err := g.checkOperations(review, request)
+	steps, err := g.checkOperations(review, request)
 	if err != nil {
 		return Prepared{}, err
 	}
-	if err := g.checkEvidence(ctx, started, review, request); err != nil {
+	if err := g.checkEvidence(ctx, started, review, request, steps); err != nil {
 		return Prepared{}, err
 	}
 	if err := g.authorize(ctx, approval, approval.actor, review, ApproveAction); err != nil {
@@ -225,7 +284,7 @@ func (g *Gate) Check(ctx context.Context, approval Approval, request Request) (P
 	if !approval.validAt(checked, review) {
 		return Prepared{}, ErrApproval
 	}
-	return Prepared{planID: artifact.ID(), checkedAt: checked, validUntil: approval.expiresAt, operations: operations}, nil
+	return Prepared{planID: artifact.ID(), checkedAt: checked, validUntil: approval.expiresAt, approval: approval, actor: request.Actor, steps: steps}, nil
 }
 
 func (a Approval) validAt(now time.Time, review planner.PlanReview) bool {
@@ -235,23 +294,30 @@ func (a Approval) validAt(now time.Time, review planner.PlanReview) bool {
 
 func (g *Gate) authorize(ctx context.Context, approval Approval, actor string, review planner.PlanReview, action Action) error {
 	for _, change := range review.Changes {
-		if err := ctx.Err(); err != nil {
+		if err := approval.authorize(ctx, actor, action, change.Field, change.Kind, change.Risk, *change.Apply); err != nil {
 			return err
-		}
-		if (change.Kind == driver.ChangeDelete || change.Risk == planner.RiskHigh) && !approval.highRisk {
-			return ErrApproval
-		}
-		if err := g.authorizer.Authorize(ctx, Authorization{
-			Action: action, Actor: actor, ApprovedBy: approval.actor, PlanID: approval.planID,
-			Policy: approval.policy, Field: change.Field, Kind: change.Kind, Capability: *change.Apply, Risk: change.Risk,
-		}); err != nil {
-			return checkError(ctx, ErrAuthorization)
 		}
 	}
 	return nil
 }
 
-func (g *Gate) checkOperations(review planner.PlanReview, request Request) ([]driver.OperationRequest, error) {
+func (a Approval) authorize(ctx context.Context, actor string, action Action, field planner.Field, kind driver.ChangeKind, risk planner.RiskLevel, capability driver.CapabilityRequest) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if (kind == driver.ChangeDelete || risk == planner.RiskHigh) && !a.highRisk {
+		return ErrApproval
+	}
+	if err := a.gate.authorizer.Authorize(ctx, Authorization{
+		Action: action, Actor: actor, ApprovedBy: a.actor, PlanID: a.planID,
+		Policy: a.policy, Field: field, Kind: kind, Capability: capability, Risk: risk,
+	}); err != nil {
+		return checkError(ctx, ErrAuthorization)
+	}
+	return nil
+}
+
+func (g *Gate) checkOperations(review planner.PlanReview, request Request) ([]Step, error) {
 	if len(request.Native) != len(review.Changes) {
 		return nil, planner.ErrPlanMismatch
 	}
@@ -259,7 +325,8 @@ func (g *Gate) checkOperations(review planner.PlanReview, request Request) ([]dr
 	for _, target := range review.Binding.Targets {
 		drivers[target.Device] = target.Driver
 	}
-	var operations []driver.OperationRequest
+	lastSteps := make(map[planner.Field]int, len(review.Changes))
+	var steps []Step
 	for _, change := range review.Changes {
 		implementation, err := g.registry.Lookup(drivers[change.Device])
 		if err != nil || implementation.Capabilities().Require(*change.Apply) != nil {
@@ -269,9 +336,20 @@ func (g *Gate) checkOperations(review planner.PlanReview, request Request) ([]dr
 		if err != nil {
 			return nil, err
 		}
-		operations = append(operations, checked...)
+		var prerequisites []int
+		for _, field := range change.DependsOn {
+			prerequisites = append(prerequisites, lastSteps[field])
+		}
+		for i, operation := range checked {
+			steps = append(steps, Step{
+				Field: change.Field, Kind: change.Kind, Risk: change.Risk, NativeIndex: i, Request: operation,
+				Digest: change.Native[i].PayloadDigest, DependsOn: prerequisites, ReferencesRequired: change.NeedsReferenceCheck(),
+			})
+			prerequisites = []int{len(steps) - 1}
+		}
+		lastSteps[change.Field] = len(steps) - 1
 	}
-	return operations, nil
+	return steps, nil
 }
 
 func validActor(actor string) bool {
