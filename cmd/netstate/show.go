@@ -79,7 +79,11 @@ func printPlan(out io.Writer, view app.PlanView) error {
 	var text strings.Builder
 	fmt.Fprintf(&text, "Plan %x\n", view.ID[:])
 	fmt.Fprintf(&text, "Workspace %s, expires %s\n", view.Plan.Binding.Workspace.Name, view.Plan.ExpiresAt.Format(time.RFC3339))
-	fmt.Fprintln(&text, "Preview only.")
+	if view.Plan.PreviewOnly {
+		fmt.Fprintln(&text, "Preview only.")
+	} else {
+		fmt.Fprintln(&text, "Execution plan. Approval and preflight are required.")
+	}
 	if view.SavedPath != "" {
 		fmt.Fprintf(&text, "Wrote %s\n", view.SavedPath)
 	}
