@@ -20,6 +20,7 @@ import (
 )
 
 const planVersion = "netstate.io/plan/v1alpha1"
+const executionPlanVersion = "netstate.io/execution-plan/v1alpha1"
 const maxPlanSize = 16 << 20
 
 var (
@@ -101,8 +102,9 @@ type NativeAction struct {
 
 type PlanChange struct {
 	ScheduledChange
-	ValueDigest *PlanDigest    `json:"redactedValueDigest,omitempty"`
-	Native      []NativeAction `json:"native,omitempty"`
+	ValueDigest *PlanDigest               `json:"redactedValueDigest,omitempty"`
+	Native      []NativeAction            `json:"native,omitempty"`
+	Apply       *driver.CapabilityRequest `json:"applyCapability,omitempty"`
 }
 
 type PlanProposal struct {
@@ -129,11 +131,16 @@ type planFile struct {
 // PlanArtifact stores canonical bytes. Accessors return fresh copies so
 // callers cannot mutate the reviewed plan after its digest was computed.
 type PlanArtifact struct {
-	id   PlanDigest
-	data []byte
+	id              PlanDigest
+	data            []byte
+	issuedExecution bool
 }
 
 func NewPlanArtifact(key PlanKey, request PlanRequest) (PlanArtifact, error) {
+	return newPlanArtifact(key, request, nil)
+}
+
+func newPlanArtifact(key PlanKey, request PlanRequest, apply map[Field]driver.CapabilityRequest) (PlanArtifact, error) {
 	binding, err := bindPlanInputs(key, request.Inputs)
 	if err != nil {
 		return PlanArtifact{}, err
@@ -174,15 +181,26 @@ func NewPlanArtifact(key PlanKey, request PlanRequest) (PlanArtifact, error) {
 		APIVersion: planVersion, Binding: binding, CreatedAt: request.CreatedAt.UTC(),
 		ExpiresAt: request.ExpiresAt.UTC(), PreviewOnly: true, Changes: changes, Proposals: proposals, Blockers: blockers,
 	}
+	if apply != nil {
+		if err := bindExecution(&review, request.Inputs.Desired, apply); err != nil {
+			return PlanArtifact{}, err
+		}
+	}
 	data, err := canonicalPlanJSON(review)
 	if err != nil {
 		return PlanArtifact{}, err
 	}
-	return PlanArtifact{id: contentDigest(data), data: data}, nil
+	return PlanArtifact{id: contentDigest(data), data: data, issuedExecution: apply != nil}, nil
 }
 
 func (artifact PlanArtifact) ID() PlanDigest {
 	return artifact.id
+}
+
+// IssuedForExecution identifies an artifact produced by the trusted builder
+// in this process. Opening a file verifies its ID but cannot issue a plan.
+func (artifact PlanArtifact) IssuedForExecution() bool {
+	return artifact.issuedExecution
 }
 
 func (artifact PlanArtifact) MarshalJSON() ([]byte, error) {
@@ -194,8 +212,19 @@ func (artifact PlanArtifact) MarshalJSON() ([]byte, error) {
 
 func (artifact PlanArtifact) Review() (PlanReview, error) {
 	var review PlanReview
-	if err := jsonv2.Unmarshal(artifact.data, &review, jsonv2.RejectUnknownMembers(true)); err != nil ||
-		review.APIVersion != planVersion || !review.PreviewOnly {
+	if err := jsonv2.Unmarshal(artifact.data, &review, jsonv2.RejectUnknownMembers(true)); err != nil {
+		return PlanReview{}, ErrInvalidPlan
+	}
+	switch review.APIVersion {
+	case planVersion:
+		if !review.PreviewOnly || slices.ContainsFunc(review.Changes, func(change PlanChange) bool { return change.Apply != nil }) {
+			return PlanReview{}, ErrInvalidPlan
+		}
+	case executionPlanVersion:
+		if review.PreviewOnly || !validExecutionReview(review) {
+			return PlanReview{}, ErrInvalidPlan
+		}
+	default:
 		return PlanReview{}, ErrInvalidPlan
 	}
 	return review, nil
