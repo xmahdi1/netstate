@@ -30,6 +30,10 @@ type GNMIAuthentication struct {
 
 // GNMIReader provides bounded Get RPCs on one enrolled gNMI endpoint.
 type GNMIReader struct {
+	*gnmiSession
+}
+
+type gnmiSession struct {
 	client gnmi.GNMIClient
 	ctx    context.Context
 	close  func()
@@ -38,6 +42,14 @@ type GNMIReader struct {
 // OpenGNMI uses the TLS enrollment for device. The first Get establishes the
 // authenticated connection. The reader offers only the Get RPC.
 func (v *Verifier) OpenGNMI(ctx context.Context, device intent.ResourceID, auth GNMIAuthentication) (*GNMIReader, error) {
+	session, err := v.openGNMI(ctx, device, auth)
+	if err != nil {
+		return nil, err
+	}
+	return &GNMIReader{session}, nil
+}
+
+func (v *Verifier) openGNMI(ctx context.Context, device intent.ResourceID, auth GNMIAuthentication) (*gnmiSession, error) {
 	target, ok := v.tls[device]
 	if !ok {
 		return nil, ErrUnauthorized
@@ -79,7 +91,7 @@ func (v *Verifier) OpenGNMI(ctx context.Context, device intent.ResourceID, auth 
 	ctx, cancel := context.WithTimeout(ctx, v.timeout)
 	closeConnection := sync.OnceFunc(func() { _ = conn.Close() })
 	stop := context.AfterFunc(ctx, closeConnection)
-	return &GNMIReader{client: gnmi.NewGNMIClient(conn), ctx: ctx, close: func() {
+	return &gnmiSession{client: gnmi.NewGNMIClient(conn), ctx: ctx, close: func() {
 		stop()
 		cancel()
 		closeConnection()

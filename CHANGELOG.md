@@ -43,3 +43,4 @@
 - Added bounded scheduling for approved operations, with dependency checks and a stop on uncertain writes.
 - Added an internal Linux interface writer for scoped admin state, MTU, and exact IPv4 changes.
 - Added an internal FRRouting writer for exact default-context IPv4 static routes.
+- Added a verified gNMI Set session with separate credentials and exact write-path limits.
