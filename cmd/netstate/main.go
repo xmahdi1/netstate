@@ -13,7 +13,7 @@ import (
 
 const (
 	version = "0.0.0-dev"
-	usage   = "Usage: netstate <init|validate|compile|generate|schema|discover|plan|show|drift|history|version> [options]\n"
+	usage   = "Usage: netstate <init|validate|compile|generate|schema|discover|adopt|plan|show|drift|history|version> [options]\n"
 
 	exitSuccess  = 0
 	exitFailure  = 1
@@ -53,6 +53,8 @@ func run(ctx context.Context, service app.Service, args []string, stdout, stderr
 		return workspaceCommand(ctx, service, args[0], args[1:], stdout, stderr)
 	case "discover":
 		return discoverCommand(ctx, service, args[1:], stdout, stderr)
+	case "adopt":
+		return adoptCommand(ctx, service, args[1:], stdout, stderr)
 	case "show":
 		return showCommand(ctx, service, args[1:], stdout, stderr)
 	case "plan", "drift":
