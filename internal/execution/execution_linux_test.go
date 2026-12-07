@@ -72,6 +72,56 @@ func TestFailedOperationSkipsDependents(t *testing.T) {
 	}
 }
 
+func TestPartialApplyPreservesEarlierSuccessAndStops(t *testing.T) {
+	for _, test := range []struct {
+		name         string
+		outcome      driver.MutationOutcome
+		status       state.OperationStatus
+		undispatched state.OperationStatus
+		wantErr      error
+	}{
+		{"second operation rejected", driver.OutcomeNotApplied, state.OperationNotApplied, state.OperationSkipped, ErrNotApplied},
+		{"second operation partially applied", driver.OutcomePartial, state.OperationPartial, state.OperationPending, ErrReobserve},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := t.Context()
+			store, run := fixtureRun(t)
+			steps := []preflight.Step{
+				fixtureStep("edge", "first"),
+				fixtureStep("core", "second", 0),
+				fixtureStep("core", "third", 1),
+			}
+			var dispatched []string
+			runner := Runner{writer: fixtureWriter{write: func(_ context.Context, req driver.OperationRequest) (driver.MutationResult, error) {
+				dispatched = append(dispatched, req.Operation.Kind)
+				if req.Operation.Kind == "second" {
+					return driver.MutationResult{Outcome: test.outcome}, errors.New("fixture write failure")
+				}
+				return driver.MutationResult{Outcome: driver.OutcomeApplied}, nil
+			}}, options: Options{MaxParallel: 1, FailureLimit: 1, OperationTimeout: time.Second}}
+			err := runner.applySchedule(ctx, run, steps, time.Now().Add(time.Minute), allowStep)
+			if !errors.Is(err, test.wantErr) || !reflect.DeepEqual(dispatched, []string{"first", "second"}) {
+				t.Fatalf("partial apply: error %v, dispatched %v", err, dispatched)
+			}
+			journal := assertStatuses(t, store, run.ID(), state.OperationApplied, test.status, test.undispatched)
+			if journal.Operations[0].ResultAt.IsZero() || journal.Operations[1].ResultAt.IsZero() ||
+				!journal.Operations[2].StartedAt.IsZero() {
+				t.Fatal("journal did not preserve the dispatch boundary")
+			}
+			if test.outcome == driver.OutcomePartial {
+				if journal.InterruptedAt.IsZero() || !journal.FinishedAt.IsZero() {
+					t.Fatal("uncertain operation must interrupt the run")
+				}
+				if _, err := store.BeginExecution(ctx, journal.Plan); !errors.Is(err, state.ErrExecutionLocked) {
+					t.Fatalf("uncertain operation allowed another run: %v", err)
+				}
+			} else if journal.FinishedAt.IsZero() || !journal.InterruptedAt.IsZero() {
+				t.Fatal("a confirmed rejection must finish the run")
+			}
+		})
+	}
+}
+
 func TestExecutionCancellationAndTimeoutBoundaries(t *testing.T) {
 	for _, test := range []struct {
 		name       string

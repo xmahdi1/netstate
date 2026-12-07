@@ -71,6 +71,52 @@ func TestApplyUsesApprovedArtifactAndJournalsBeforeDispatch(t *testing.T) {
 	}
 }
 
+func TestApplyRefusesLockContentionAndStaleInputs(t *testing.T) {
+	ctx := t.Context()
+	store := fixtureStore(t)
+	gate, approval, request, _ := approvedFixture(t, store)
+	writer := fixtureWriter{
+		check: func(context.Context, driver.WritePrecondition) error {
+			t.Error("blocked plan reached native preconditions")
+			return preflight.ErrUnsafe
+		},
+		write: func(context.Context, driver.OperationRequest) (driver.MutationResult, error) {
+			t.Error("blocked plan reached a write")
+			return driver.MutationResult{}, preflight.ErrUnsafe
+		},
+	}
+	runner, err := New(gate, store, writer, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, err := store.BeginExecution(ctx, state.Digest(approval.PlanID()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, err := runner.Apply(ctx, approval, request); id != 0 || !errors.Is(err, state.ErrExecutionLocked) {
+		t.Fatalf("competing apply: run %d, error %v", id, err)
+	}
+	if id, err := store.UnfinishedExecution(ctx); id != active.ID() || err != nil {
+		t.Fatalf("competing apply disturbed the lock: run %d, error %v", id, err)
+	}
+	if err := active.Finish(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	request.Current.Desired.Interfaces[0].MTU = 1600
+	id, err := runner.Apply(ctx, approval, request)
+	if id == 0 || !errors.Is(err, planner.ErrStalePlan) {
+		t.Fatalf("changed intent: run %d, error %v", id, err)
+	}
+	journal, err := store.ExecutionJournal(ctx, id)
+	if err != nil || journal.FinishedAt.IsZero() || journal.Prepared || len(journal.Operations) != 0 {
+		t.Fatalf("stale plan journal: %+v, %v", journal, err)
+	}
+	if _, err := store.UnfinishedExecution(ctx); !errors.Is(err, state.ErrNotFound) {
+		t.Fatalf("stale plan left the workspace locked: %v", err)
+	}
+}
+
 func approvedFixture(t *testing.T, store *state.Store) (*preflight.Gate, preflight.Approval, preflight.Request, *fixtureAuthorizer) {
 	t.Helper()
 	now := time.Now().UTC()
