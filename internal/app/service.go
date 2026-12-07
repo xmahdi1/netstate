@@ -52,12 +52,36 @@ func (s Service) Validate(ctx context.Context, manifest string) (ValidationRepor
 // InspectWorkspace returns the same validation outcome as Validate and the
 // canonical workspace when valid.
 func (s Service) InspectWorkspace(ctx context.Context, manifest string) (intent.CanonicalWorkspace, ValidationReport, error) {
-	registry, err := builtInDrivers()
+	stored, err := s.PrepareWorkspace(ctx, manifest)
 	if err != nil {
 		return intent.CanonicalWorkspace{}, ValidationReport{}, err
 	}
-	workspace, diagnostics := compiler.InspectWorkspace(ctx, registry, manifest)
-	return workspace, ValidationReport{APIVersion: ValidationVersion, Valid: len(diagnostics) == 0, Diagnostics: diagnostics}, nil
+	return stored.workspace.Desired, stored.Validation(), nil
+}
+
+// PreparedWorkspace holds an intent snapshot for later offline operations.
+type PreparedWorkspace struct {
+	workspace compiler.Workspace
+	registry  driver.Registry
+}
+
+func (s Service) PrepareWorkspace(ctx context.Context, manifest string) (PreparedWorkspace, error) {
+	registry, err := builtInDrivers()
+	if err != nil {
+		return PreparedWorkspace{}, err
+	}
+	return PreparedWorkspace{workspace: compiler.Prepare(ctx, registry, manifest), registry: registry}, nil
+}
+
+func (p PreparedWorkspace) Intent() intent.CanonicalWorkspace { return p.workspace.Desired }
+
+func (p PreparedWorkspace) Validation() ValidationReport {
+	diagnostics := p.workspace.Diagnostics
+	return ValidationReport{APIVersion: ValidationVersion, Valid: len(diagnostics) == 0, Diagnostics: diagnostics}
+}
+
+func (p PreparedWorkspace) Compile(ctx context.Context, options compiler.Options) compiler.Report {
+	return compiler.CompileWorkspace(ctx, p.registry, p.workspace, options)
 }
 
 type DriverProfile struct {

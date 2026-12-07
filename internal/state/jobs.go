@@ -3,6 +3,7 @@ package state
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"regexp"
@@ -103,16 +104,9 @@ func (s *JobStore) Enqueue(ctx context.Context, request JobSubmission) (Job, err
 	}
 	var result Job
 	err = s.store.Update(ctx, func(w *Write) error {
-		var digest []byte
-		row := w.tx.QueryRowContext(ctx, `SELECT `+jobColumns+`, request_digest FROM job
-			WHERE workspace_id = ? AND actor = ? AND kind = ? AND target = ? AND idempotency_key = ?`,
-			request.WorkspaceID, request.Actor, request.Kind, request.Target, request.IdempotencyKey)
-		existing, err := scanJob(row, &digest)
+		existing, err := replayJob(ctx, w.tx, request)
 		switch {
 		case err == nil:
-			if !bytes.Equal(digest, request.Digest[:]) {
-				return ErrIdempotencyConflict
-			}
 			result = existing
 			return nil
 		case !errors.Is(err, ErrNotFound):
@@ -144,6 +138,31 @@ func (s *JobStore) Enqueue(ctx context.Context, request JobSubmission) (Job, err
 		return Job{}, err
 	}
 	return result, nil
+}
+
+// Replay finds an earlier submission before validating a new job against the
+// current revision. Enqueue also checks the key within its write transaction.
+func (s *JobStore) Replay(ctx context.Context, request JobSubmission) (Job, error) {
+	s.store.mu.RLock()
+	defer s.store.mu.RUnlock()
+	return replayJob(ctx, s.store.db, request)
+}
+
+func replayJob(ctx context.Context, db interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, request JobSubmission) (Job, error) {
+	var digest []byte
+	row := db.QueryRowContext(ctx, `SELECT `+jobColumns+`, request_digest FROM job
+		WHERE workspace_id = ? AND actor = ? AND kind = ? AND target = ? AND idempotency_key = ?`,
+		request.WorkspaceID, request.Actor, request.Kind, request.Target, request.IdempotencyKey)
+	job, err := scanJob(row, &digest)
+	if err != nil {
+		return Job{}, err
+	}
+	if !bytes.Equal(digest, request.Digest[:]) {
+		return Job{}, ErrIdempotencyConflict
+	}
+	return job, nil
 }
 
 func (request JobSubmission) valid() bool {

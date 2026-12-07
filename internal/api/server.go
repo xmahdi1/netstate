@@ -26,6 +26,8 @@ type Server struct {
 	mux        *http.ServeMux
 	authorizer *Authorizer
 	limits     *requestLimits
+	readRoutes *readRoutes
+	jobRoutes  *jobRoutes
 }
 
 func NewServer(config ServerConfig, authorizer *Authorizer) (*Server, error) {
