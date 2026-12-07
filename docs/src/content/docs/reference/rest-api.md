@@ -39,9 +39,9 @@ curl -i "$api/workspaces/$workspace_id/validations" \
 
 The device list shows names, scopes, and drivers. Validation returns `200` for valid intent, `409` for a stale revision, or `422` with diagnostics for invalid intent.
 
-## Job workflow
+## Compile a workspace
 
-This example shows the planned job API. Use the server-issued workspace ID and an API token with permission for that workspace. Read the current revision from `GET /workspaces/{workspaceId}`.
+Use the server-issued workspace ID and an API token with permission for that workspace. Read the current revision from `GET /workspaces/{workspaceId}`.
 
 ```sh
 api=http://127.0.0.1:8080/api/v1
@@ -49,11 +49,20 @@ workspace_id=6610337f-9f8c-46ea-beb0-f3da95a78632
 
 curl -i "$api/workspaces/$workspace_id/compilations" \
   -H "Authorization: Bearer $NETSTATE_TOKEN" \
-  -H "Idempotency-Key: compile-router-a-1" \
-  --json '{"revision":"rev-1","targets":[{"name":"router-a"}]}'
+  -H "Idempotency-Key: compile-linux-edge-1" \
+  --json '{"revision":"rev-1","targets":[{"name":"linux-edge"}]}'
 ```
 
 Expect HTTP `202` and a `Location` header. Fetch that location with the same authorization header to get the job state and its result. If you lose the response, resend the same bytes with the same idempotency key. A different request with that key returns `409`.
+
+```sh
+# Use the job ID from Location.
+job_id=dc1934ea-b03b-425a-8753-cb4aa75e21cb
+curl -sS "$api/workspaces/$workspace_id/jobs/$job_id" \
+  -H "Authorization: Bearer $NETSTATE_TOKEN"
+```
+
+In a successful response, `result.output.previews` contains the vendor configuration preview. Append `/events` to see the job's state changes.
 
 | Task | Route after `/api/v1/workspaces/{workspaceId}` |
 |---|---|

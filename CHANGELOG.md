@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added REST submission and results for offline compilation jobs.
 - Added bounded REST job workers with cancellation and restart recovery.
 - Added durable REST job storage with workspace-scoped reads and idempotent submission records.
 - Added REST routes for service status, driver profiles, workspace inventory, and validation.

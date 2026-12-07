@@ -44,6 +44,18 @@ type Preview struct {
 	Text    string                `json:"text"`
 }
 
+// Workspace holds the result of reading and validating an intent bundle.
+type Workspace struct {
+	Source      intent.LoadedWorkspace
+	Desired     intent.CanonicalWorkspace
+	Diagnostics []Diagnostic
+}
+
+func Prepare(ctx context.Context, registry driver.Registry, filename string) Workspace {
+	loaded, desired, diagnostics := loadIntent(ctx, registry, filename)
+	return Workspace{Source: loaded, Desired: desired, Diagnostics: diagnostics}
+}
+
 // Validate checks workspace syntax and semantics without rendering previews.
 func Validate(ctx context.Context, registry driver.Registry, filename string) []Diagnostic {
 	_, diagnostics := InspectWorkspace(ctx, registry, filename)
@@ -52,18 +64,23 @@ func Validate(ctx context.Context, registry driver.Registry, filename string) []
 
 // InspectWorkspace provides validated, canonical intent without rendering.
 func InspectWorkspace(ctx context.Context, registry driver.Registry, filename string) (intent.CanonicalWorkspace, []Diagnostic) {
-	_, desired, diagnostics := loadIntent(ctx, registry, filename)
-	return desired, diagnostics
+	workspace := Prepare(ctx, registry, filename)
+	return workspace.Desired, workspace.Diagnostics
 }
 
 // Compile loads a workspace, checks the selected targets, and renders local previews.
 func Compile(ctx context.Context, registry driver.Registry, filename string, options Options) Report {
+	return CompileWorkspace(ctx, registry, Prepare(ctx, registry, filename), options)
+}
+
+// CompileWorkspace renders a previously loaded workspace without rereading files.
+func CompileWorkspace(ctx context.Context, registry driver.Registry, workspace Workspace, options Options) Report {
 	report := Report{APIVersion: ReportVersion, Diagnostics: []Diagnostic{}}
-	loaded, desired, diagnostics := loadIntent(ctx, registry, filename)
-	if len(diagnostics) != 0 {
-		report.Diagnostics = diagnostics
+	if len(workspace.Diagnostics) != 0 {
+		report.Diagnostics = workspace.Diagnostics
 		return report
 	}
+	desired := workspace.Desired
 	targets, diagnostics := selectTargets(desired, options.Targets)
 	if len(diagnostics) != 0 {
 		report.Diagnostics = diagnostics
@@ -81,7 +98,7 @@ func Compile(ctx context.Context, registry driver.Registry, filename string, opt
 			report.Diagnostics = append(report.Diagnostics, failures...)
 			continue
 		}
-		preview.Source = loaded.DeviceSource(target.device.ID)
+		preview.Source = workspace.Source.DeviceSource(target.device.ID)
 		output.Previews = append(output.Previews, preview)
 	}
 	if len(report.Diagnostics) == 0 {

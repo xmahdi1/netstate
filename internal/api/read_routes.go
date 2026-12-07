@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"net/http"
 	"path/filepath"
@@ -36,6 +37,8 @@ type workspaceView struct {
 	metadata   WorkspaceRevision
 	devices    []deviceView
 	validation app.ValidationReport
+	prepared   app.PreparedWorkspace
+	digest     [32]byte
 }
 
 type readRoutes struct {
@@ -47,6 +50,9 @@ var revisionPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
 
 // RegisterReadRoutes loads a fixed set of workspace revisions before serving.
 func (s *Server) RegisterReadRoutes(ctx context.Context, service app.Service, revisions []WorkspaceRevision) error {
+	if s.readRoutes != nil {
+		return ErrInvalidServerConfig
+	}
 	routes := readRoutes{workspaces: make(map[string]workspaceView, len(revisions))}
 	drivers, err := service.DriverProfiles()
 	if err != nil {
@@ -60,10 +66,11 @@ func (s *Server) RegisterReadRoutes(ctx context.Context, service app.Service, re
 		if _, exists := routes.workspaces[revision.ID]; exists {
 			return ErrInvalidServerConfig
 		}
-		workspace, validation, err := service.InspectWorkspace(ctx, revision.Manifest)
+		prepared, err := service.PrepareWorkspace(ctx, revision.Manifest)
 		if err != nil {
 			return err
 		}
+		workspace, validation := prepared.Intent(), prepared.Validation()
 		if validation.Valid && revision.Name != workspace.ID.Name {
 			return ErrInvalidServerConfig
 		}
@@ -71,9 +78,15 @@ func (s *Server) RegisterReadRoutes(ctx context.Context, service app.Service, re
 		for _, device := range workspace.Devices {
 			devices = append(devices, deviceView{ID: device.ID, Driver: device.Driver})
 		}
+		canonical, err := json.Marshal(workspace)
+		if err != nil {
+			return err
+		}
 		revision.Manifest = ""
 		validation.Diagnostics = safeValidationDiagnostics(validation.Diagnostics)
-		routes.workspaces[revision.ID] = workspaceView{metadata: revision, devices: devices, validation: validation}
+		routes.workspaces[revision.ID] = workspaceView{
+			metadata: revision, devices: devices, validation: validation, prepared: prepared, digest: sha256.Sum256(canonical),
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -88,6 +101,7 @@ func (s *Server) RegisterReadRoutes(ctx context.Context, service app.Service, re
 	s.Handle("GET /api/v1/workspaces/{workspaceId}", WorkspaceRead, routes.workspace(getWorkspace))
 	s.Handle("GET /api/v1/workspaces/{workspaceId}/devices", WorkspaceRead, routes.workspace(routes.listDevices))
 	s.Handle("POST /api/v1/workspaces/{workspaceId}/validations", WorkspaceRead, routes.workspace(validateWorkspace))
+	s.readRoutes = &routes
 	return nil
 }
 
