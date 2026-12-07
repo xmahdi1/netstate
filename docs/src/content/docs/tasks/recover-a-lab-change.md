@@ -50,3 +50,13 @@ bin/netstate reconcile --run 1 --plan "$lab/apply.json" --confirm-settled \
 ```
 
 If the fresh MTU matches the original value or the intended value, history shows the readback alongside the original result. The workspace lock is released. Any further change needs a fresh plan and approval. A different value or unavailable read leaves the workspace locked and returns exit code `5`.
+
+## What to do when a run stops
+
+| What you see | Next step |
+|---|---|
+| Workspace locked | Use `history` to find the unfinished run. If it is interrupted, check its outcome before starting another write. |
+| Stale plan | Discover again, review the new plan, and approve its new ID. |
+| Earlier operation `applied`, later operation `not_applied` | Read the device again. Plan from the settings that are present now. |
+| Operation `unknown` or `partial` | Confirm earlier requests have settled, then use `reconcile` for the supported lab MTU change. If readback cannot establish the result, inspect the device before making another change. |
+| Recovery `needs_intervention` | Check the device from the management console. Inspect the recovery run in history and keep its plan file for reconciliation. |

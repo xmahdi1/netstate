@@ -37,7 +37,7 @@ func (s gnmiWriteServer) Set(ctx context.Context, req *gnmi.SetRequest) (*gnmi.S
 func TestGNMIWriteRequiresSeparateIdentityAndExactScope(t *testing.T) {
 	path := writeFixturePath("admin-state")
 	remove := writeFixturePath("description")
-	v, auth, calls, resolutions := writeFixture(t, func(request *gnmi.SetRequest) (*gnmi.SetResponse, error) {
+	v, auth, calls, resolutions, _ := writeFixture(t, func(request *gnmi.SetRequest) (*gnmi.SetResponse, error) {
 		if len(request.Update) != 1 || len(request.Delete) != 1 ||
 			!proto.Equal(request.Update[0].Path, path) || !proto.Equal(request.Delete[0], remove) ||
 			string(request.Update[0].Val.GetJsonIetfVal()) != "\"enable\"" {
@@ -143,7 +143,7 @@ func TestGNMISetOutcomesAreRedactedAndNeverRetried(t *testing.T) {
 		}}}, codes.OK, transport.ErrGNMISetUnknown},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			v, auth, calls, _ := writeFixture(t, func(_ *gnmi.SetRequest) (*gnmi.SetResponse, error) {
+			v, auth, calls, _, _ := writeFixture(t, func(_ *gnmi.SetRequest) (*gnmi.SetResponse, error) {
 				if test.status != codes.OK {
 					return nil, status.Error(test.status, fixturePassword)
 				}
@@ -164,10 +164,57 @@ func TestGNMISetOutcomesAreRedactedAndNeverRetried(t *testing.T) {
 	}
 }
 
+func TestGNMISetConnectionLostAfterDispatch(t *testing.T) {
+	path := writeFixturePath("admin-state")
+	received := make(chan *gnmi.SetRequest, 1)
+	reply := make(chan struct{})
+	v, auth, calls, resolutions, disconnect := writeFixture(t, func(request *gnmi.SetRequest) (*gnmi.SetResponse, error) {
+		select {
+		case received <- request:
+		default:
+		}
+		<-reply
+		return &gnmi.SetResponse{Response: []*gnmi.UpdateResult{{Path: path, Op: gnmi.UpdateResult_UPDATE}}}, nil
+	})
+	defer close(reply)
+	writer, err := v.OpenGNMIWriter(t.Context(), device, auth, []transport.GNMIWriteScope{{Path: path, Update: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	request := updateFixture(path)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { result <- writer.Set(ctx, request) }()
+	select {
+	case actual := <-received:
+		if !proto.Equal(request, actual) {
+			t.Fatal("the server received a different mutation")
+		}
+	case err := <-result:
+		t.Fatalf("the connection failed before dispatch: %v", err)
+	case <-ctx.Done():
+		t.Fatal("the mutation did not reach the server")
+	}
+	disconnect()
+	select {
+	case err := <-result:
+		if !errors.Is(err, transport.ErrGNMISetUnknown) || errors.Is(err, transport.ErrTimeout) {
+			t.Fatalf("lost response returned %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("the client did not report the connection loss")
+	}
+	if err := writer.Set(ctx, request); !errors.Is(err, transport.ErrGNMISetUsed) || calls.Load() != 1 || resolutions.Load() != 1 {
+		t.Fatalf("lost reply permitted another send: %v, %d calls, %d resolutions", err, calls.Load(), resolutions.Load())
+	}
+}
+
 func TestGNMISetRefusesOverlappingAndUnboundedTransactions(t *testing.T) {
 	path := writeFixturePath("admin-state")
 	ancestor := &gnmi.Path{Elem: []*gnmi.PathElem{{Name: "interface"}}}
-	v, auth, calls, resolutions := writeFixture(t, func(_ *gnmi.SetRequest) (*gnmi.SetResponse, error) {
+	v, auth, calls, resolutions, _ := writeFixture(t, func(_ *gnmi.SetRequest) (*gnmi.SetResponse, error) {
 		return &gnmi.SetResponse{}, nil
 	})
 	writer, err := v.OpenGNMIWriter(t.Context(), device, auth, []transport.GNMIWriteScope{
@@ -191,7 +238,7 @@ func TestGNMISetRefusesOverlappingAndUnboundedTransactions(t *testing.T) {
 	}
 }
 
-func writeFixture(t *testing.T, respond func(*gnmi.SetRequest) (*gnmi.SetResponse, error)) (*transport.Verifier, transport.GNMIWriteAuthentication, *atomic.Int32, *atomic.Int32) {
+func writeFixture(t *testing.T, respond func(*gnmi.SetRequest) (*gnmi.SetResponse, error)) (*transport.Verifier, transport.GNMIWriteAuthentication, *atomic.Int32, *atomic.Int32, func()) {
 	t.Helper()
 	cert, roots := tlsFixture(t)
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
@@ -214,10 +261,11 @@ func writeFixture(t *testing.T, respond func(*gnmi.SetRequest) (*gnmi.SetRespons
 		defer close(done)
 		_ = server.Serve(listener)
 	}()
-	t.Cleanup(func() {
+	stop := func() {
 		server.Stop()
 		<-done
-	})
+	}
+	t.Cleanup(stop)
 	resolver := resolverFunc(func(_ context.Context, ref intent.CredentialRef) (transport.Secret, error) {
 		resolutions.Add(1)
 		if ref != writeRef {
@@ -234,7 +282,7 @@ func writeFixture(t *testing.T, respond func(*gnmi.SetRequest) (*gnmi.SetRespons
 			User: "lab-reader", CredentialRef: reference, Fingerprint: fmt.Sprintf("sha256:%x", sha256.Sum256(cert.Certificate[0])),
 		},
 	}
-	return v, auth, calls, resolutions
+	return v, auth, calls, resolutions, stop
 }
 
 func writeFixturePath(leaf string) *gnmi.Path {

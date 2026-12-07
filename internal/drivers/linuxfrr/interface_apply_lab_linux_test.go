@@ -78,10 +78,16 @@ func TestLinuxInterfaceApplyLabChild(t *testing.T) {
 	run("link", "add", "lab-left", "type", "veth", "peer", "name", "lab-right")
 	run("address", "add", "203.0.113.1/32", "dev", "lab-right")
 
-	// Drop the capability for one invocation to get a real netlink rejection.
+	// Drop the capability for the selected writes to get real netlink rejections.
 	tool := filepath.Join(t.TempDir(), "ip")
-	script := fmt.Sprintf("#!/bin/sh\nif [ \"$*\" = 'link set dev lab-left mtu 1301' ]; then\n"+
-		"  exec %s --bounding-set=-net_admin %s \"$@\"\nfi\nexec %s \"$@\"\n",
+	script := fmt.Sprintf(`#!/bin/sh
+case "$*" in
+    'link set dev lab-left mtu 1301'|'-4 address add 198.51.100.22/32 dev lab-left')
+        exec %s --bounding-set=-net_admin %s "$@"
+        ;;
+esac
+exec %s "$@"
+`,
 		strconv.Quote(setpriv), strconv.Quote(ipPath), strconv.Quote(ipPath))
 	if err := os.WriteFile(tool, []byte(script), 0700); err != nil {
 		t.Fatal(err)
@@ -122,6 +128,15 @@ func TestLinuxInterfaceApplyLabChild(t *testing.T) {
 	if err != nil || len(addresses) != 1 || addresses[0].String() != "203.0.113.1/32" {
 		t.Fatalf("unexpected peer addresses %v, %v", addresses, err)
 	}
+
+	// The first address is applied before the kernel refuses the second.
+	// The journal and fresh observation must both preserve that distinction.
+	first := netip.MustParsePrefix("192.0.2.4/32")
+	rejected := netip.MustParsePrefix("198.51.100.22/32")
+	lab.desired.IPv4 = &intent.CanonicalIPv4{Addresses: []netip.Prefix{first, rejected}}
+	lab.apply(t, addressValue(interfaceResource, lab.desired.IPv4.Addresses), execution.ErrNotApplied,
+		state.OperationApplied, state.OperationNotApplied)
+	verifyLabInterface(t, lab.discover, fingerprint, intent.AdminDown, []netip.Prefix{first})
 
 	native := driver.NativeOperation{Resource: interfaceResource, Kind: setInterfaceMTU,
 		Payload: json.RawMessage("{\"before\":1500,\"after\":1400}")}

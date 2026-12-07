@@ -109,6 +109,46 @@ func TestSSHVerificationAndCredentialResolution(t *testing.T) {
 	}
 }
 
+func TestSSHConnectionLostDuringAuthentication(t *testing.T) {
+	signer := sshHostKey(t)
+	authenticated := make(chan struct{})
+	address, closed := listen(t, func(conn net.Conn) {
+		config := &ssh.ServerConfig{
+			PasswordCallback: func(info ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
+				if info.User() != "lab-reader" || string(password) != fixturePassword {
+					return nil, errors.New("invalid fixture credential")
+				}
+				close(authenticated)
+				_ = conn.Close()
+				return nil, nil
+			},
+		}
+		config.AddHostKey(signer)
+		if session, _, _, err := ssh.NewServerConn(conn, config); err == nil {
+			_ = session.Close()
+			t.Error("SSH negotiation completed after the connection closed")
+		}
+	})
+	resolutions := 0
+	verifier := newVerifier(t, []transport.SSHEnrollment{{
+		Endpoint: transport.Endpoint{Device: device, Address: address},
+		HostKey:  signer.PublicKey().Marshal(), User: "lab-reader", CredentialRef: reference,
+	}}, nil, resolverFunc(func(context.Context, intent.CredentialRef) (transport.Secret, error) {
+		resolutions++
+		return transport.NewSecret(fixturePassword), nil
+	}), 3*time.Second)
+	session, err := verifier.OpenSSH(t.Context(), device)
+	<-closed
+	if session != nil || !errors.Is(err, transport.ErrConnection) || resolutions != 1 {
+		t.Fatalf("SSH result with a lost connection: session=%v, error=%v, credential resolutions=%d", session != nil, err, resolutions)
+	}
+	select {
+	case <-authenticated:
+	default:
+		t.Fatal("the connection never reached password authentication")
+	}
+}
+
 func TestTLSVerification(t *testing.T) {
 	for _, test := range []struct {
 		name       string
