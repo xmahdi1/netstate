@@ -3,7 +3,6 @@ package state
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"regexp"
@@ -35,7 +34,15 @@ const (
 
 type JobState string
 
-const JobQueued JobState = "queued"
+const (
+	JobQueued            JobState = "queued"
+	JobRunning           JobState = "running"
+	JobCancelRequested   JobState = "cancel_requested"
+	JobCanceled          JobState = "canceled"
+	JobSucceeded         JobState = "succeeded"
+	JobFailed            JobState = "failed"
+	JobNeedsIntervention JobState = "needs_intervention"
+)
 
 // JobSubmission is built by the server from an authenticated request.
 // Payload holds validated job options. Digest covers the original request bytes.
@@ -60,6 +67,9 @@ type Job struct {
 	Revision    string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	Output      string
+	ProblemCode string
+	RunID       RunID
 }
 
 type JobEvent struct {
@@ -155,12 +165,13 @@ func validJobUUID(id string) bool {
 	return jobUUID.MatchString(id) && id != "00000000-0000-0000-0000-000000000000"
 }
 
-const jobColumns = "id, workspace_id, kind, state, revision, created_at, updated_at"
+const jobColumns = "id, workspace_id, kind, state, revision, created_at, updated_at, output, problem_code, run_id"
 
-func scanJob(row *sql.Row, extra ...any) (Job, error) {
+func scanJob(row interface{ Scan(...any) error }, extra ...any) (Job, error) {
 	var job Job
 	var created, updated string
-	args := []any{&job.ID, &job.WorkspaceID, &job.Kind, &job.State, &job.Revision, &created, &updated}
+	args := []any{&job.ID, &job.WorkspaceID, &job.Kind, &job.State, &job.Revision, &created, &updated,
+		&job.Output, &job.ProblemCode, &job.RunID}
 	if err := row.Scan(append(args, extra...)...); err != nil {
 		return Job{}, classify(err)
 	}

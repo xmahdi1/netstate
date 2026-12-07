@@ -8,10 +8,14 @@ import (
 )
 
 const jobApplicationID = 0x4e534a42
-const jobSchemaVersion = 1
 
 //go:embed job_migrations/001_jobs.sql
 var jobSchema string
+
+//go:embed job_migrations/002_job_outcomes.sql
+var jobOutcomeSchema string
+
+var jobMigrations = [...]string{jobSchema, jobOutcomeSchema}
 
 func prepareJobSchema(ctx context.Context, db *sql.DB, fresh bool) error {
 	tx, err := db.BeginTx(ctx, nil)
@@ -34,17 +38,11 @@ func prepareJobSchema(ctx context.Context, db *sql.DB, fresh bool) error {
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA application_id = %d", jobApplicationID)); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, jobSchema); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", jobSchemaVersion)); err != nil {
-			return err
-		}
 	} else {
 		if app != jobApplicationID {
 			return ErrForeignDatabase
 		}
-		if version != jobSchemaVersion {
+		if version < 1 || version > len(jobMigrations) {
 			return fmt.Errorf("%w: job schema %d", ErrUnsupportedVersion, version)
 		}
 		var tables int
@@ -56,6 +54,18 @@ func prepareJobSchema(ctx context.Context, db *sql.DB, fresh bool) error {
 		}
 	}
 	if err := checkIntegrity(ctx, tx); err != nil {
+		return err
+	}
+	for version < len(jobMigrations) {
+		if _, err := tx.ExecContext(ctx, jobMigrations[version]); err != nil {
+			return fmt.Errorf("migrate job schema to %d: %w", version+1, err)
+		}
+		version++
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", version)); err != nil {
+			return err
+		}
+	}
+	if err := recoverInterruptedJobs(ctx, tx); err != nil {
 		return err
 	}
 	return tx.Commit()
