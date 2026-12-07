@@ -5,6 +5,20 @@ description: See the planned HTTP routes, job workflow, and error responses.
 
 The [OpenAPI contract](https://github.com/xmahdi1/netstate/blob/main/api/openapi.yaml) defines the planned `/api/v1` interface. The server implementation is tracked in [#67–#71](https://github.com/xmahdi1/netstate/milestone/6). Use the [CLI](/reference/cli/) for the commands available today.
 
+## Choose workspace permissions
+
+The server authenticates the bearer token and checks its roles in the requested workspace. Give a caller only the roles needed there. Workspace creation and service status use separate server-level permissions.
+
+| Workspace role | Access |
+|---|---|
+| Viewer | Read workspace data and run offline validation and compilation. |
+| Planner | View, discover enrolled devices, and create plans. |
+| Approver | View and approve exact plans. |
+| Operator | View, discover, apply approved plans, verify and recover runs, and cancel jobs. |
+| Admin | Manage intent and ownership, perform workspace operations, and read the audit trail. |
+
+Use the unpadded base64url encoding of 32 random bytes as the bearer token. The server configuration uses the lowercase SHA-256 digest of the original bytes. During rotation, both digests can be assigned briefly to the same identity.
+
 ## Submit a job
 
 These examples show requests for a configured server. Use the server-issued workspace ID and an API token with permission for that workspace. Read the current revision from `GET /workspaces/{workspaceId}`.
