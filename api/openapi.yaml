@@ -17,8 +17,9 @@ info:
     JSON request bodies are limited to 1 MiB. A bundle has at most 64 documents,
     a job at most 32 device targets or 64 snapshot IDs, and a page at most 100
     entries (default 25). Workspace queues hold at most 32 active or queued jobs.
-    The initial request rate is 60 per minute per authenticated actor and the initial
-    job execution deadline is 300 seconds. A shorter approval or transport deadline
+    The server admits at most 32 requests at a time and rate-limits authorized
+    requests to 60 per minute per actor. The initial job execution deadline is
+    300 seconds. A shorter approval or transport deadline
     still applies. A timed-out mutation requires evidence before any retry.
 
     A cursor is tied to the caller, collection and filters. Collections use stable

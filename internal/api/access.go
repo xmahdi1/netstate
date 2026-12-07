@@ -13,6 +13,7 @@ type requestKey struct{}
 type requestIdentity struct {
 	principal     Principal
 	correlationID string
+	workspace     string
 }
 
 func PrincipalFrom(ctx context.Context) (Principal, bool) {
@@ -62,7 +63,9 @@ func (a *Authorizer) protect(next http.Handler, allowed func(Principal, *http.Re
 			writeProblem(w, correlation, http.StatusForbidden, "forbidden")
 			return
 		}
-		ctx := context.WithValue(r.Context(), requestKey{}, requestIdentity{principal: principal, correlationID: correlation})
+		ctx := context.WithValue(r.Context(), requestKey{}, requestIdentity{
+			principal: principal, correlationID: correlation, workspace: r.PathValue("workspaceId"),
+		})
 		safe := r.Clone(ctx)
 		safe.Header.Del("Authorization")
 		next.ServeHTTP(w, safe)

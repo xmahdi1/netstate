@@ -151,7 +151,7 @@ func buildPrincipal(identity IdentityConfig) (Principal, error) {
 		result.global[permission] = true
 	}
 	for workspace, roles := range identity.Workspaces {
-		if !workspaceID.MatchString(workspace) || workspace == "00000000-0000-0000-0000-000000000000" || len(roles) == 0 {
+		if !validWorkspaceID(workspace) || len(roles) == 0 {
 			return Principal{}, ErrInvalidIdentity
 		}
 		grants := make(permissions)
@@ -171,6 +171,10 @@ func buildPrincipal(identity IdentityConfig) (Principal, error) {
 
 func isGlobal(permission Permission) bool {
 	return permission == ServerRead || permission == WorkspaceCreate
+}
+
+func validWorkspaceID(id string) bool {
+	return workspaceID.MatchString(id) && id != "00000000-0000-0000-0000-000000000000"
 }
 
 func (a *Authorizer) authenticate(header http.Header) (Principal, bool) {
