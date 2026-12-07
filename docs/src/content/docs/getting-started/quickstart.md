@@ -31,4 +31,4 @@ bin/netstate compile -f example/netstate.yaml --out example/artifacts
 
 The output starts with `Provisional offline previews`. The starter uses `example.mock`, which prints a device-name preview. Open `example/artifacts/compile.json` for the full report.
 
-[Preview the mixed-platform example](/tasks/preview-mixed-network/) to see Linux/FRRouting and Nokia SR Linux commands.
+Continue with [Manage your first network](/getting-started/network-workflow/) to see where NetState runs and how discovery and plans fit together. Pick [Linux and FRRouting](/platforms/linux-frr/) or [Nokia SR Linux](/platforms/nokia-srlinux/) for a device example.
