@@ -1,63 +1,115 @@
 ---
 title: Manage your first network
-description: Choose a management computer, start with a small change, and review the plan.
+description: Preview a change, discover one interface, and review the plan with NetState.
 ---
 
-Start with one device and one change. You can describe the rest of the network as you need it.
+This walkthrough takes you from a workspace to a saved plan. You'll preview a new MTU, read the current MTU from one Linux interface, and see what the plan does with that information.
 
-## 1. Pick a computer for NetState
+## 1. Choose where to run NetState
 
-Run NetState on a laptop, VM, or server that can reach your devices’ management IPs. For example, plug your laptop into a port already assigned to management VLAN 99.
+On a real network, use a laptop, VM, or server that can reach the devices' management addresses. For example, put your laptop on management VLAN 99 at `10.99.0.50`. The router might be at `10.99.0.1` and the switches at `10.99.0.2` and `10.99.0.3`. Staff and guest devices can stay on their own VLANs.
 
-| Device | Example management IP |
-|---|---|
-| Laptop running NetState | `10.99.0.50` |
-| Router | `10.99.0.1` |
-| First switch | `10.99.0.2` |
-| Second switch | `10.99.0.3` |
-
-These are example addresses. Use the management addresses your devices already have. A routed connection or VPN also works when the computer can reach the devices and their management services allow the connection.
-
-The laptop can stay on VLAN 99 while hosts use VLAN 10 for staff and VLAN 20 for guests. A probe that needs to test the guest experience should run from an authorized computer on the guest network.
-
-## 2. Add the devices you need
-
-In the workspace, give each device a name and a [platform driver](/reference/platforms/). Map the interfaces you want to refer to. An intent file can use a name like `transit` while the driver uses the native name, such as `ethernet-1/1`.
-
-Online enrollment is separate from the YAML. It binds a target to its management endpoint, identity, and credential reference. For example, the SR Linux lab adapter verifies a TLS certificate and uses a separate account for writes.
-
-## 3. Discover first and manage a small scope
-
-On an existing network, start with supported read-only discovery. Save the observation and inspect what NetState could confirm. Choose the fields you want to manage. For repeated settings, a profile lets you reuse settings such as an interface MTU across multiple ports.
-
-Suppose VLAN 20 already reaches the second switch and the router provides its gateway. Moving port 8 to the guest network should require a change to that port. You can leave the other ports, hosts, and router settings outside the change. This illustrates how to choose a scope. The current platform guides list the operations available today.
-
-## 4. Preview and review
-
-Try the [quickstart](/getting-started/quickstart/) first. From the repository root, run these commands against the bundled example.
+On a Linux management computer, you can check which route it would use to reach a management address. Substitute your router's IP.
 
 ```sh
-bin/netstate validate -f labs/mixed/intent/netstate.yaml
-bin/netstate compile -f labs/mixed/intent/netstate.yaml
+ip route get 10.99.0.1
 ```
 
-`validate` checks the YAML and references. `compile` prints provisional native configuration for both lab routers. To compare intent with observed settings, use `discover` on a supported target, then `plan` and `drift` against its saved snapshot.
+Look for the expected interface after `dev` and the source address after `src`. This checks the route your computer picked. Your device's management service must also be reachable.
 
-| Command | What it tells you |
-|---|---|
-| `validate` | Whether the workspace is valid |
-| `compile` | What configuration the driver can render |
-| `discover` | What the enrolled target reported |
-| `plan` | What would change and what blocks it |
-| `drift` | Which observed settings differ from intent or the recorded baseline |
+The rest of the walkthrough uses a disposable Linux interface. You can run it without a physical router or switch. Build the binary and run the commands below from the repository root. [Quickstart](/getting-started/quickstart/)
 
-## 5. Know where the current workflow stops
+## 2. Pick an interface and preview one change
 
-The public CLI supports offline previews and [read-only Linux/FRRouting lab discovery](/platforms/linux-frr/). [Nokia SR Linux](/platforms/nokia-srlinux/) has a public preview workflow and separate lab-tested adapters.
+Copy the Linux example so you can edit it freely.
 
-The planned deployment workflow adds approval of an exact plan, checks the current state again before writing, and verifies the result. For the port example, that would mean testing from a guest host and checking that the management connection remains reachable. The public apply and recovery commands are tracked in [issue #62](https://github.com/xmahdi1/netstate/issues/62).
+```sh
+work=$(mktemp -d)
+cp labs/open/intent/*.yaml "$work/"
+```
 
-## Pick a platform
+Open `"$work/routers.yaml"`. In the `InterfaceProfile`, replace the first entry under `targets` with this entry. The target's MTU overrides the shared MTU for just `router-a`.
 
-- [Linux and FRRouting](/platforms/linux-frr/) for IPv4 previews, lab discovery, and plan review.
-- [Nokia SR Linux](/platforms/nokia-srlinux/) for IPv4 previews and the gNMI connection model.
+```yaml
+    - device: {name: router-a}
+      interface: transit
+      mtu: 1450
+      ipv4: {addresses: [203.0.113.1/30]}
+```
+
+The `Device` entry for `router-a` selects the `linux.frr` driver and maps the name `transit` to a Linux interface of the same name.
+
+```sh
+bin/netstate validate -f "$work/netstate.yaml"
+bin/netstate compile -f "$work/netstate.yaml"
+```
+
+Validation prints `Workspace is valid.` In the preview, look for `link set dev transit mtu 1450` under `router-a` and `link set dev transit mtu 1400` under `router-b`. The preview leaves both devices untouched.
+
+## 3. Read the current interface settings
+
+Use a disposable Linux host or VM with `ip`, `unshare`, `jq`, and OpenSSL. The discovery reader checks the local Linux and iproute2 versions. [Linux requirements](/tasks/discover-linux-lab/)
+
+From the repository root, enter a private network namespace. The `work` variable points to the workspace you just copied.
+
+```sh
+sudo unshare --net env WORKSPACE_DIR="$work" bash
+```
+
+Run the rest of the lab inside that shell. Make a link and record which interface NetState is allowed to read.
+
+```sh
+ip link add transit type veth peer name test-peer
+ip link set transit mtu 1400 up
+ip address add 203.0.113.1/30 dev transit
+
+umask 077
+lab=$(mktemp -d)
+openssl rand -out "$lab/snapshot.key" 32
+fingerprint="$(cat /proc/sys/kernel/random/boot_id):$(stat -Lc '%d:%i' /proc/self/ns/net)"
+jq -n --arg fingerprint "$fingerprint" '{
+  apiVersion: "netstate.io/lab-enrollment/v1alpha1",
+  workspace: "open-lab",
+  target: {name: "router-a"},
+  fingerprint: $fingerprint,
+  feature: "interface",
+  resources: [{name:"transit",fields:["adminState","mtu","ipv4"]}]
+}' > "$lab/enrollment.json"
+
+bin/netstate discover -f "$WORKSPACE_DIR/netstate.yaml" \
+  --target router-a --enrollment "$lab/enrollment.json" \
+  --state-dir "$lab/state" --key-file "$lab/snapshot.key"
+```
+
+Expect `Snapshot 1 on router-a` and a line showing `Interface/transit.mtu present 1400`. Keep the shell and key file for the next step.
+
+## 4. Review the plan and check drift
+
+```sh
+bin/netstate plan -f "$WORKSPACE_DIR/netstate.yaml" \
+  --snapshot 1 --state-dir "$lab/state" --key-file "$lab/snapshot.key" \
+  --out "$lab/plan.json"
+
+bin/netstate drift -f "$WORKSPACE_DIR/netstate.yaml" \
+  --snapshot 1 --state-dir "$lab/state" --key-file "$lab/snapshot.key"
+```
+
+The plan prints `Preview only.` and `No changes.` In the drift report, look for these lines.
+
+```text
+router-a Interface/transit.mtu unmanaged
+  Observed present 1400
+  Desired 1450
+```
+
+The workspace describes what you want. Discovery shows what's there. The MTU stays unmanaged because this workspace has no ownership claim for that field.
+
+Run `echo "$lab"` to find your saved snapshot and plan. Then type `exit` to remove the test namespace and link.
+
+## What to try next
+
+- Explore another Linux interface or route example. [Linux and FRRouting](/platforms/linux-frr/)
+- Preview a routed port and static route for Nokia. [Nokia SR Linux](/platforms/nokia-srlinux/)
+- Look up commands and flags. [CLI reference](/reference/cli/)
+
+The public CLI workflow currently ends at review. The apply and recovery commands are tracked in [issue #62](https://github.com/xmahdi1/netstate/issues/62).
