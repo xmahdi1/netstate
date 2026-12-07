@@ -10,16 +10,16 @@ if [[ ${1:-} != --inside ]]; then
     mode=${1:-test}
     input=
     case "$mode" in
-        test|shell) [[ $# -le 1 ]] || fail 'Usage: run.sh [test|shell|render REPORT|observe TEST_BINARY|apply TEST_BINARY|assert TEST_BINARY]' ;;
+        test|shell) [[ $# -le 1 ]] || fail 'Usage: run.sh [test|shell|render REPORT|observe TEST_BINARY|apply TEST_BINARY|prune TEST_BINARY|assert TEST_BINARY]' ;;
         render)
             [[ $# -eq 2 && -f $2 ]] || fail 'Usage: run.sh render REPORT'
             input=$(realpath -- "$2")
             ;;
-        observe|apply|assert)
+        observe|apply|prune|assert)
             [[ $# -eq 2 && -f $2 && -x $2 ]] || fail "Usage: run.sh $mode TEST_BINARY"
             input=$(realpath -- "$2")
             ;;
-        *) fail 'Usage: run.sh [test|shell|render REPORT|observe TEST_BINARY|apply TEST_BINARY|assert TEST_BINARY]' ;;
+        *) fail 'Usage: run.sh [test|shell|render REPORT|observe TEST_BINARY|apply TEST_BINARY|prune TEST_BINARY|assert TEST_BINARY]' ;;
     esac
     [[ $EUID -eq 0 ]] || fail 'Run as root on the disposable Linux lab host.'
     [[ $mode != shell || -t 0 ]] || fail 'Shell mode requires a terminal.'
@@ -237,6 +237,22 @@ elif [[ $2 == apply ]]; then
     wait_for_routes
     ping_from client-a 198.51.100.10 >/dev/null || fail 'The existing data path changed during the route test.'
     ping_from operator 198.18.1.2 >/dev/null || fail 'Management path to router A failed.'
+    exit
+elif [[ $2 == prune ]]; then
+    frr_cli router-a -c 'configure terminal' -c 'ip route 198.51.100.0/24 203.0.113.2 transit' \
+        -c 'ip route 198.51.102.0/24 203.0.113.2 transit'
+    frr_cli router-b -c 'configure terminal' -c 'ip route 192.0.2.0/24 203.0.113.1 transit'
+    wait_for_routes
+    wait_for has_static_route router-a 198.51.102.0/24 203.0.113.2 || fail 'The prune fixture route is missing.'
+    ping_from client-a 198.51.100.10 >/dev/null || fail 'Client forwarding must work before prune.'
+    ping_from operator 198.18.1.2 >/dev/null || fail 'Management must be reachable before prune.'
+    ip netns exec router-a env NETSTATE_FRR_PRUNE_OUTER_NET="$3" \
+        "$5" -test.run '^TestBoundedRoutePrune$' -test.timeout=50s -test.v
+    [[ -z $(ip -n router-a -4 route show exact 198.51.102.0/24) ]] || fail 'Pruned route is still installed.'
+    wait_for_routes
+    ping_from client-a 198.51.100.10 >/dev/null || fail 'Client forwarding changed during prune.'
+    ping_from operator 198.18.1.2 >/dev/null || fail 'Management path changed during prune.'
+    printf 'PASS: Exact kernel route removed. Existing forwarding and management stayed reachable.\n'
     exit
 else
     frr_cli router-a -c 'configure terminal' -c 'ip route 198.51.100.0/24 203.0.113.2'
