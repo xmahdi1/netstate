@@ -81,6 +81,8 @@ func printPlan(out io.Writer, view app.PlanView) error {
 	fmt.Fprintf(&text, "Workspace %s, expires %s\n", view.Plan.Binding.Workspace.Name, view.Plan.ExpiresAt.Format(time.RFC3339))
 	if view.Plan.PreviewOnly {
 		fmt.Fprintln(&text, "Preview only.")
+	} else if view.Plan.Recovery != nil {
+		fmt.Fprintf(&text, "Recovery plan for run %d. Separate approval and preflight are required.\n", view.Plan.Recovery.Run)
 	} else {
 		fmt.Fprintln(&text, "Execution plan. Approval and preflight are required.")
 	}

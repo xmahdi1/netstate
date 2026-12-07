@@ -97,8 +97,12 @@ func newLabApplyTarget(ctx context.Context, loaded *planningState, path string) 
 }
 
 func (t *labApplyTarget) Authorize(ctx context.Context, req preflight.Authorization) error {
-	if (req.Action != preflight.ApproveAction && req.Action != preflight.ApplyAction) ||
-		req.Actor != t.actor || req.ApprovedBy != t.actor || req.Field != t.field || req.Kind != driver.ChangeUpdate ||
+	switch req.Action {
+	case preflight.ApproveAction, preflight.ApplyAction, preflight.ApproveRecoveryAction, preflight.RecoverAction:
+	default:
+		return preflight.ErrAuthorization
+	}
+	if req.Actor != t.actor || req.ApprovedBy != t.actor || req.Field != t.field || req.Kind != driver.ChangeUpdate ||
 		req.Capability != t.writer.Target().Capability {
 		return preflight.ErrAuthorization
 	}
@@ -226,8 +230,11 @@ func (s Service) ApplyLab(ctx context.Context, req LabApplyRequest, now time.Tim
 	if err != nil {
 		return LabApplyView{}, err
 	}
-	if view.Plan.PreviewOnly || view.Plan.Recovery != nil {
+	if view.Plan.PreviewOnly {
 		return LabApplyView{}, preflight.ErrPreview
+	}
+	if (view.Plan.Recovery != nil) != (req.SourceArtifact != "") {
+		return LabApplyView{}, fmt.Errorf("%w: recovery requires the original file with --source-plan", preflight.ErrApproval)
 	}
 	if view.Expired || now.Before(view.Plan.CreatedAt) {
 		return LabApplyView{}, planner.ErrStalePlan
@@ -254,7 +261,16 @@ func (s Service) ApplyLab(ctx context.Context, req LabApplyRequest, now time.Tim
 	}
 	key := loaded.planKey()
 	defer clear(key[:])
-	artifact, inputs, native, err := target.buildPlan(prepare, loaded, req.SnapshotIDs, key, view.Plan.CreatedAt, view.Plan.ExpiresAt)
+	var artifact planner.PlanArtifact
+	var inputs planner.PlanInputs
+	var native map[planner.Field][]driver.NativeOperation
+	if source := view.Plan.Recovery; source != nil {
+		var recovered execution.RecoveryPlan
+		recovered, err = target.buildRecovery(prepare, loaded, source.Run, req.SourceArtifact, key, view.Plan.CreatedAt, view.Plan.ExpiresAt)
+		artifact, inputs, native = recovered.Artifact, recovered.Inputs, recovered.Native
+	} else {
+		artifact, inputs, native, err = target.buildPlan(prepare, loaded, req.SnapshotIDs, key, view.Plan.CreatedAt, view.Plan.ExpiresAt)
+	}
 	stop()
 	if err != nil {
 		return LabApplyView{}, err
@@ -295,8 +311,16 @@ func runLabApply(ctx context.Context, loaded *planningState, target *labApplyTar
 	if err != nil {
 		return LabApplyView{}, err
 	}
-	run, err := runner.Apply(ctx, approval, preflight.Request{Actor: target.actor, Artifact: data, Current: inputs,
-		Key: key, SnapshotKeys: loaded.snapshotKey, Native: native})
+	request := preflight.Request{Actor: target.actor, Artifact: data, Current: inputs,
+		Key: key, SnapshotKeys: loaded.snapshotKey, Native: native}
+	var run state.RunID
+	if approval.Recovery().Run != 0 {
+		var recovery execution.RecoveryResult
+		recovery, err = runner.Recover(ctx, approval, request)
+		run = recovery.Run
+	} else {
+		run, err = runner.Apply(ctx, approval, request)
+	}
 	if run == 0 {
 		return LabApplyView{}, err
 	}

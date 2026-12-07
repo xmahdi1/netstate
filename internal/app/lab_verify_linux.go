@@ -18,74 +18,41 @@ func (s Service) VerifyLab(ctx context.Context, req LabVerifyRequest) (LabVerifi
 	if req.Run <= 0 {
 		return LabVerificationView{}, state.ErrInvalidRecord
 	}
-	registry, err := builtInDrivers()
+	loaded, err := openLabWorkspace(ctx, req.LabPlanRequest)
 	if err != nil {
 		return LabVerificationView{}, err
 	}
-	desired, err := intent.LoadCanonicalWorkspace(req.Manifest, registry.ExtensionSchemas()...)
+	defer loaded.close()
+	journal, err := loaded.store.ExecutionJournal(ctx, req.Run)
 	if err != nil {
 		return LabVerificationView{}, err
 	}
-	store, err := state.OpenExisting(ctx, req.StateDir, desired.ID.Name)
-	if err != nil {
-		return LabVerificationView{}, err
-	}
-	defer store.Close()
-	journal, err := store.ExecutionJournal(ctx, req.Run)
-	if err != nil {
-		return LabVerificationView{}, err
-	}
-	if journal.FinishedAt.IsZero() || !journal.InterruptedAt.IsZero() || journal.RecoveryOf != 0 ||
+	if journal.FinishedAt.IsZero() || !journal.InterruptedAt.IsZero() || (journal.RecoveryOf != 0 && journal.Recovery != state.RecoveryRecovered) ||
 		len(journal.Operations) != 1 || journal.Operations[0].Status != state.OperationApplied {
 		return LabVerificationView{}, state.ErrExecutionState
 	}
-	artifact, err := readPlanFile(ctx, req.Artifact, planner.PlanDigest(journal.Plan))
+	artifact, review, err := readLabJournalPlan(ctx, req.Artifact, journal)
 	if err != nil {
 		return LabVerificationView{}, err
-	}
-	review, err := artifact.Review()
-	if err != nil {
-		return LabVerificationView{}, err
-	}
-	if review.PreviewOnly || review.Recovery != nil || len(review.Changes) != 1 || len(review.Binding.Targets) != 1 ||
-		len(review.Binding.Targets[0].Snapshots) != 1 {
-		return LabVerificationView{}, ErrLabApplyScope
 	}
 	change := review.Changes[0]
 	op := journal.Operations[0]
-	if change.Resource.Kind != intent.InterfaceKind || change.Name != "mtu" || change.Kind != driver.ChangeUpdate ||
-		len(change.Native) != 1 || op.Device != change.Device || op.Resource != change.Resource ||
-		op.Digest != state.Digest(change.Native[0].PayloadDigest) {
+	if op.Device != change.Device || op.Resource != change.Resource || op.Digest != state.Digest(change.Native[0].PayloadDigest) {
 		return LabVerificationView{}, planner.ErrPlanMismatch
 	}
-	keys := state.FileSnapshotKeys(req.KeyFile)
-	key, err := keys(ctx, desired.ID.Name)
-	if err != nil || key == ([32]byte{}) {
-		return LabVerificationView{}, state.ErrSnapshotKey
-	}
-	defer clear(key[:])
-	original := review.Binding.Targets[0].Snapshots[0]
-	metadata, err := store.Snapshot(ctx, original.ID)
+	baseline, err := loaded.selectArchivedLabSnapshot(ctx, review)
 	if err != nil {
 		return LabVerificationView{}, err
 	}
-	if metadata.Device != original.Device || state.Digest(original.Digest) != metadata.Digest ||
-		!metadata.CapturedAt.Equal(original.CapturedAt) || original.Device != change.Device {
-		return LabVerificationView{}, planner.ErrPlanMismatch
-	}
-	loaded := &planningState{store: store, key: key, registry: registry, desired: desired,
-		observations: map[intent.ResourceID][]planner.PlanSnapshot{original.Device: {original}}}
-	defer clear(loaded.key[:])
 	planKey := loaded.planKey()
 	defer clear(planKey[:])
 	// An archived plan may be inspected after an upgrade or after expiration.
 	// Its reviewed intent and inventory must still match the supplied workspace.
-	if err := artifact.CheckInputs(planKey, planner.PlanInputs{Desired: desired, EngineDigest: review.Binding.EngineDigest,
-		PolicyDigest: review.Binding.PolicyDigest, Targets: review.Binding.Targets}); err != nil {
+	inputs, err := restoredLabArchiveInputs(review, loaded.desired)
+	if err != nil {
 		return LabVerificationView{}, err
 	}
-	baseline, err := store.Observation(ctx, original.ID, keys)
-	if err != nil {
+	if err := artifact.CheckInputs(planKey, inputs); err != nil {
 		return LabVerificationView{}, err
 	}
 	view := LabVerificationView{APIVersion: "netstate.io/verification/v1alpha1", Run: req.Run, Field: change.Field,
@@ -98,7 +65,7 @@ func (s Service) VerifyLab(ctx context.Context, req LabVerifyRequest) (LabVerifi
 	}
 	result := state.ExecutionVerification{Run: req.Run, Position: op.Position, Device: change.Device, Resource: change.Resource,
 		Field: change.Name, Status: view.Status, SnapshotID: view.SnapshotID, CheckedAt: time.Now().UTC()}
-	if err := store.RecordVerification(ctx, result); err != nil {
+	if err := loaded.store.RecordVerification(ctx, result); err != nil {
 		return LabVerificationView{}, err
 	}
 	return view, nil
