@@ -55,4 +55,4 @@ router-a Interface/transit.mtu desired_change
   Desired 1450
 ```
 
-The drift report now shows an intended change on a field you own. The interface still has MTU `1400`. Type `exit` to leave the lab shell.
+The drift report now shows an intended change on a field you own. The interface still has MTU `1400`. Stay in the lab shell to [apply the MTU change](/tasks/apply-a-lab-change/), or type `exit` to finish here.

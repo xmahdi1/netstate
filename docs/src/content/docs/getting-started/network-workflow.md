@@ -113,4 +113,4 @@ Run `echo "$lab"` to find your saved snapshot and plan. Keep the shell open if y
 - Preview a routed port and static route for Nokia. [Nokia SR Linux](/platforms/nokia-srlinux/)
 - Look up commands and flags. [CLI reference](/reference/cli/)
 
-The public CLI workflow currently ends at review. The apply and recovery commands are tracked in [issue #62](https://github.com/xmahdi1/netstate/issues/62).
+To try an approved write on the same disposable interface, continue to [Apply one lab change](/tasks/apply-a-lab-change/).

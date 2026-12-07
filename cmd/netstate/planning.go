@@ -34,8 +34,12 @@ func planningCommand(ctx context.Context, service app.Service, command string, a
 		return nil
 	})
 	var path string
+	var forApply bool
+	var enrollment string
 	if command == "plan" {
 		flags.StringVar(&path, "out", "", "write the plan artifact to this file")
+		flags.BoolVar(&forApply, "for-apply", false, "prepare a plan for the isolated Linux lab")
+		flags.StringVar(&enrollment, "enrollment", "", "lab enrollment file for --for-apply")
 	}
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -54,8 +58,23 @@ func planningCommand(ctx context.Context, service app.Service, command string, a
 		return cliError(stderr, exitUsage, errors.New("select a workspace, saved snapshots, a state directory and its key file. Set a positive observation age limit"))
 	}
 	if command == "plan" {
-		view, err := service.PreviewPlan(ctx, request, path, time.Now())
+		var view app.PlanView
+		var err error
+		if forApply {
+			if enrollment == "" || path == "" || len(request.SnapshotIDs) != 1 || request.MaxAge > app.LabPlanMaxAge {
+				return cliError(stderr, exitUsage, errors.New("--for-apply requires one snapshot, --enrollment, --out, and a maximum age of at most 15m"))
+			}
+			view, err = service.PlanLab(ctx, app.LabPlanRequest{PlanningRequest: request, Enrollment: enrollment}, path, time.Now())
+		} else {
+			if enrollment != "" {
+				return cliError(stderr, exitUsage, errors.New("--enrollment is only used with --for-apply"))
+			}
+			view, err = service.PreviewPlan(ctx, request, path, time.Now())
+		}
 		if err != nil {
+			if forApply {
+				return cliError(stderr, applyStatus(err), err)
+			}
 			return planningError(stderr, err)
 		}
 		status := exitSuccess
