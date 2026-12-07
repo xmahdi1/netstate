@@ -46,4 +46,6 @@ Follow [Discover a Linux lab interface](/tasks/discover-linux-lab/) to create a 
 
 From the same lab, follow [Review a plan and drift](/tasks/plan-and-drift/). A fresh observation lets `plan` compare the saved state with your intent. The bundled lab has no ownership claims, so the first drift report marks the discovered fields as `unmanaged`.
 
-The public CLI ends at review. See the [isolated static-route write test](https://github.com/xmahdi1/netstate/tree/main/labs/open#test-static-route-changes) for the internal writer.
+You can change an adopted MTU on an enrolled veth in a private namespace. [Apply one lab change](/tasks/apply-a-lab-change/)
+
+For static-route writes, see the [isolated static-route write test](https://github.com/xmahdi1/netstate/tree/main/labs/open#test-static-route-changes).

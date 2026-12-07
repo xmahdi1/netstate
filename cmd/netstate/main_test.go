@@ -9,7 +9,7 @@ import (
 )
 
 func TestRun(t *testing.T) {
-	const expectedHelp = "Usage: netstate <init|validate|compile|generate|schema|discover|adopt|plan|show|drift|history|version> [options]\n"
+	const expectedHelp = "Usage: netstate <init|validate|compile|generate|schema|discover|adopt|plan|show|apply|drift|history|version> [options]\n"
 	tests := []struct {
 		name       string
 		args       []string
@@ -31,8 +31,8 @@ func TestRun(t *testing.T) {
 			wantStderr: "netstate: unknown command or unexpected arguments\n" + expectedHelp,
 		},
 		{
-			name: "unimplemented apply", args: []string{"apply", "plan.json"}, wantStatus: 2,
-			wantStderr: "netstate: command \"apply\" is not implemented\n",
+			name: "unapproved apply", args: []string{"apply", "plan.json"}, wantStatus: 6,
+			wantStderr: "netstate: pass --allow-lab-write and --approve with the reviewed plan ID\n",
 		},
 	}
 	for _, tt := range tests {

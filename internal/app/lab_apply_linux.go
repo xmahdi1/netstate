@@ -1,0 +1,306 @@
+package app
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"time"
+
+	"github.com/xmahdi1/netstate/internal/discovery"
+	"github.com/xmahdi1/netstate/internal/driver"
+	"github.com/xmahdi1/netstate/internal/drivers/linuxfrr"
+	"github.com/xmahdi1/netstate/internal/execution"
+	"github.com/xmahdi1/netstate/internal/intent"
+	"github.com/xmahdi1/netstate/internal/planner"
+	"github.com/xmahdi1/netstate/internal/preflight"
+	"github.com/xmahdi1/netstate/internal/state"
+)
+
+type labApplyDriver struct {
+	linuxfrr.Driver
+	*linuxfrr.LocalInterfaceWriter
+}
+
+func (d labApplyDriver) Capabilities() driver.Capabilities {
+	caps := d.Driver.Capabilities()
+	caps.Entries = append(caps.Entries, driver.Capability{CapabilityRequest: d.Target().Capability,
+		Evidence: driver.EvidenceLab, EvidenceRef: "internal/drivers/linuxfrr/interface_apply_lab_linux_test.go"})
+	return caps
+}
+
+type labApplyTarget struct {
+	field       planner.Field
+	actor       string
+	fingerprint string
+	link        [2]int
+	opener      *linuxfrr.LocalInterfaceOpener
+	writer      *linuxfrr.LocalInterfaceWriter
+	reader      *discovery.Service
+}
+
+func newLabApplyTarget(ctx context.Context, loaded *planningState, path string) (*labApplyTarget, error) {
+	management := loaded.desired.Management
+	if management.Mode != intent.ModeScoped || management.Deletion != intent.DeletionPreserve || len(management.Ownership) != 1 {
+		return nil, ErrLabApplyScope
+	}
+	scope := management.Ownership[0]
+	if scope.Resource.Kind != intent.InterfaceKind || !slices.Equal(scope.Fields, []intent.ManagedField{"mtu"}) ||
+		len(loaded.observations) != 1 || len(loaded.observations[scope.Device]) != 1 {
+		return nil, ErrLabApplyScope
+	}
+	enrollment, err := readLabEnrollment(path)
+	if err != nil {
+		return nil, err
+	}
+	name := string(scope.Device.Name)
+	if scope.Device.Scope != "" {
+		name = string(scope.Device.Scope) + "/" + name
+	}
+	device, err := enrolledLabDevice(loaded.desired, name, enrollment)
+	if err != nil || enrollment.Feature != driver.FeatureInterface {
+		return nil, ErrLabApplyScope
+	}
+	readScope, _, err := labScope(device, enrollment)
+	if err != nil || !slices.ContainsFunc(readScope, func(entry intent.ManagedResourceFields) bool {
+		return entry.Resource == scope.Resource && slices.Contains(entry.Fields, intent.ManagedField("mtu"))
+	}) {
+		return nil, ErrLabApplyScope
+	}
+	opener, err := linuxfrr.NewLocalInterfaceOpener(device, enrollment.Fingerprint, "/usr/sbin/ip")
+	if err != nil {
+		return nil, err
+	}
+	link, err := opener.IsolatedLink(ctx, scope.Resource)
+	if err != nil {
+		return nil, errors.Join(preflight.ErrUnsafe, err)
+	}
+	target := &labApplyTarget{field: planner.Field{Device: device.ID, Resource: scope.Resource, Name: "mtu"},
+		actor: fmt.Sprintf("uid:%d", os.Geteuid()), fingerprint: enrollment.Fingerprint, link: link, opener: opener}
+	target.writer, err = linuxfrr.NewLocalInterfaceWriter(ctx, opener, management.Ownership, func(ctx context.Context, step driver.WritePrecondition) error {
+		_, err := target.CheckWrite(ctx, preflight.WriteCheck{Target: step.Request.Target, Field: target.field, Fingerprint: step.Fingerprint})
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	loaded.registry, err = driver.NewRegistry(labApplyDriver{LocalInterfaceWriter: target.writer})
+	if err != nil {
+		return nil, err
+	}
+	bound := discovery.Enrollment{Target: opener.Target(), Fingerprint: enrollment.Fingerprint, Scope: readScope}
+	target.reader, err = discovery.New(loaded.registry, loaded.desired.Devices, []discovery.Enrollment{bound}, opener, 10*time.Second)
+	return target, err
+}
+
+func (t *labApplyTarget) Authorize(ctx context.Context, req preflight.Authorization) error {
+	if (req.Action != preflight.ApproveAction && req.Action != preflight.ApplyAction) ||
+		req.Actor != t.actor || req.ApprovedBy != t.actor || req.Field != t.field || req.Kind != driver.ChangeUpdate ||
+		req.Capability != t.writer.Target().Capability {
+		return preflight.ErrAuthorization
+	}
+	return ctx.Err()
+}
+
+func (t *labApplyTarget) Discover(ctx context.Context, request driver.ObservationRequest) (driver.Observation, error) {
+	return t.reader.Discover(ctx, request)
+}
+
+func (t *labApplyTarget) CheckStep(ctx context.Context, step driver.WritePrecondition) error {
+	return t.writer.CheckStep(ctx, step)
+}
+
+func (t *labApplyTarget) Execute(ctx context.Context, request driver.OperationRequest) (driver.MutationResult, error) {
+	if _, err := t.CheckWrite(ctx, preflight.WriteCheck{Target: request.Target, Field: t.field, Fingerprint: t.fingerprint}); err != nil {
+		return driver.MutationResult{Outcome: driver.OutcomeNotApplied}, err
+	}
+	return t.writer.Execute(ctx, request)
+}
+
+func (t *labApplyTarget) CheckWrite(ctx context.Context, req preflight.WriteCheck) (preflight.WriteEvidence, error) {
+	if req.Target != t.writer.Target() || req.Field != t.field || req.Fingerprint != t.fingerprint {
+		return preflight.WriteEvidence{}, preflight.ErrIdentity
+	}
+	link, err := t.opener.IsolatedLink(ctx, t.field.Resource)
+	if err != nil || link != t.link {
+		return preflight.WriteEvidence{}, errors.Join(linuxfrr.ErrLabIsolation, err)
+	}
+	// An inverse MTU operation is checked when making the plan. The isolated
+	// shell retains access to the namespace even if the veth stops forwarding.
+	return preflight.WriteEvidence{Target: req.Target, Fingerprint: req.Fingerprint,
+		ManagementImpact: planner.ManagementPathUnaffected, RecoveryReady: true}, nil
+}
+
+func (t *labApplyTarget) planOperation(ctx context.Context, change planner.Change) ([]driver.NativeOperation, error) {
+	if change.Field != t.field || change.Kind != driver.ChangeUpdate {
+		return nil, ErrLabApplyScope
+	}
+	before := driver.ObservedField{Resource: change.Resource, Field: change.Name, State: intent.ObservationPresent, Value: change.Before}
+	after := before
+	after.Value = change.After
+	request := driver.PlanRequest{Target: t.writer.Target(), Resource: change.Resource, Change: change.Kind,
+		Before: []driver.ObservedField{before}, After: []driver.ObservedField{after}}
+	ops, err := t.writer.Plan(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	request.Before, request.After = request.After, request.Before
+	if _, err := t.writer.Plan(ctx, request); err != nil {
+		return nil, err
+	}
+	return ops, nil
+}
+
+func (t *labApplyTarget) buildPlan(ctx context.Context, loaded *planningState, ids []int64, key planner.PlanKey,
+	created, expires time.Time) (planner.PlanArtifact, planner.PlanInputs, map[planner.Field][]driver.NativeOperation, error) {
+	inputs, err := loaded.planInputs(ctx)
+	if err != nil {
+		return planner.PlanArtifact{}, planner.PlanInputs{}, nil, err
+	}
+	// The isolation proof and local actor are part of the reviewed policy.
+	policy := fmt.Sprintf("netstate/lab-mtu/v1\x00%x\x00%s\x00%s\x00%d\x00%d", inputs.PolicyDigest, t.actor, t.fingerprint, t.link[0], t.link[1])
+	inputs.PolicyDigest = sha256.Sum256([]byte(policy))
+	diff, err := planner.DiffScoped(ctx, loaded.store, loaded.snapshotKey, planner.DiffRequest{Desired: loaded.desired, SnapshotIDs: ids})
+	if err != nil {
+		return planner.PlanArtifact{}, planner.PlanInputs{}, nil, err
+	}
+	scheduleRequest := planner.ScheduleRequest{Diff: diff}
+	if len(diff.Changes) != 0 {
+		scheduleRequest.Evidence = map[planner.Field]planner.ChangeEvidence{t.field: {ManagementImpact: planner.ManagementPathUnaffected}}
+	}
+	schedule, err := planner.ScheduleChanges(scheduleRequest)
+	if err != nil {
+		return planner.PlanArtifact{}, planner.PlanInputs{}, nil, err
+	}
+	request := planner.PlanRequest{Inputs: inputs, CreatedAt: created, ExpiresAt: expires, Schedule: schedule}
+	if len(schedule.Changes) == 0 {
+		artifact, err := planner.NewPlanArtifact(key, request)
+		return artifact, inputs, nil, err
+	}
+	ops, err := t.planOperation(ctx, schedule.Changes[0].Change)
+	if err != nil {
+		return planner.PlanArtifact{}, planner.PlanInputs{}, nil, err
+	}
+	native := map[planner.Field][]driver.NativeOperation{t.field: ops}
+	request.Native = native
+	artifact, err := planner.NewExecutionArtifact(key, request, map[planner.Field]driver.CapabilityRequest{t.field: t.writer.Target().Capability})
+	return artifact, inputs, native, err
+}
+
+func (s Service) PlanLab(ctx context.Context, req LabPlanRequest, path string, now time.Time) (PlanView, error) {
+	if req.MaxAge <= 0 || req.MaxAge > LabPlanMaxAge || len(req.SnapshotIDs) != 1 || path == "" {
+		return PlanView{}, ErrLabApplyScope
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	loaded, err := loadPlanningState(ctx, req.PlanningRequest, now)
+	if err != nil {
+		return PlanView{}, err
+	}
+	defer loaded.close()
+	target, err := newLabApplyTarget(ctx, loaded, req.Enrollment)
+	if err != nil {
+		return PlanView{}, err
+	}
+	key := loaded.planKey()
+	defer clear(key[:])
+	artifact, _, _, err := target.buildPlan(ctx, loaded, req.SnapshotIDs, key, now, loaded.expires)
+	if err != nil {
+		return PlanView{}, err
+	}
+	return savePlanView(ctx, artifact, path)
+}
+
+func (s Service) ApplyLab(ctx context.Context, req LabApplyRequest, now time.Time) (LabApplyView, error) {
+	if !req.AllowWrite || req.Confirmed == (planner.PlanDigest{}) {
+		return LabApplyView{}, preflight.ErrApproval
+	}
+	view, err := s.ShowPlan(ctx, req.Artifact, req.Confirmed, now)
+	if err != nil {
+		return LabApplyView{}, err
+	}
+	if view.Plan.PreviewOnly || view.Plan.Recovery != nil {
+		return LabApplyView{}, preflight.ErrPreview
+	}
+	if view.Expired || now.Before(view.Plan.CreatedAt) {
+		return LabApplyView{}, planner.ErrStalePlan
+	}
+	targets := view.Plan.Binding.Targets
+	if len(targets) != 1 || len(targets[0].Snapshots) != 1 || len(view.Plan.Changes) != 1 {
+		return LabApplyView{}, ErrLabApplyScope
+	}
+	req.SnapshotIDs = []int64{targets[0].Snapshots[0].ID}
+	req.MaxAge = LabPlanMaxAge
+	loaded, err := openPlanningState(ctx, req.PlanningRequest, now, state.OpenExisting)
+	if err != nil {
+		return LabApplyView{}, err
+	}
+	defer loaded.close()
+	if view.Plan.ExpiresAt.After(loaded.expires) {
+		return LabApplyView{}, planner.ErrStalePlan
+	}
+	prepare, stop := context.WithTimeout(ctx, 10*time.Second)
+	target, err := newLabApplyTarget(prepare, loaded, req.Enrollment)
+	if err != nil {
+		stop()
+		return LabApplyView{}, err
+	}
+	key := loaded.planKey()
+	defer clear(key[:])
+	artifact, inputs, native, err := target.buildPlan(prepare, loaded, req.SnapshotIDs, key, view.Plan.CreatedAt, view.Plan.ExpiresAt)
+	stop()
+	if err != nil {
+		return LabApplyView{}, err
+	}
+	if artifact.ID() != req.Confirmed {
+		return LabApplyView{}, planner.ErrStalePlan
+	}
+	return runLabApply(ctx, loaded, target, artifact, inputs, native, key, view.Plan)
+}
+
+func runLabApply(ctx context.Context, loaded *planningState, target *labApplyTarget, artifact planner.PlanArtifact,
+	inputs planner.PlanInputs, native map[planner.Field][]driver.NativeOperation, key planner.PlanKey, review planner.PlanReview) (LabApplyView, error) {
+	gate, err := preflight.New(loaded.registry, target, target, 10*time.Second)
+	if err != nil {
+		return LabApplyView{}, err
+	}
+	approval, err := gate.Approve(ctx, artifact, preflight.ApprovalRequest{Actor: target.actor, ConfirmedPlanID: artifact.ID(),
+		ExpiresAt: review.ExpiresAt, AllowHighRisk: true})
+	if err != nil {
+		return LabApplyView{}, err
+	}
+	data, err := json.Marshal(artifact)
+	if err != nil {
+		return LabApplyView{}, err
+	}
+	plan := state.Plan{Digest: state.Digest(artifact.ID()), CreatedAt: review.CreatedAt}
+	err = loaded.store.Update(ctx, func(w *state.Write) error { return w.RecordPlan(plan) })
+	if errors.Is(err, state.ErrConflict) {
+		recorded, readErr := loaded.store.Plan(ctx, plan.Digest)
+		if readErr == nil && recorded.CreatedAt.Equal(plan.CreatedAt) {
+			err = nil
+		}
+	}
+	if err != nil {
+		return LabApplyView{}, err
+	}
+	runner, err := execution.New(gate, loaded.store, target, execution.Options{})
+	if err != nil {
+		return LabApplyView{}, err
+	}
+	run, err := runner.Apply(ctx, approval, preflight.Request{Actor: target.actor, Artifact: data, Current: inputs,
+		Key: key, SnapshotKeys: loaded.snapshotKey, Native: native})
+	if run == 0 {
+		return LabApplyView{}, err
+	}
+	read, release := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer release()
+	journal, readErr := loaded.store.ExecutionJournal(read, run)
+	if readErr != nil {
+		return LabApplyView{}, errors.Join(err, execution.ErrJournal, readErr)
+	}
+	return LabApplyView{APIVersion: "netstate.io/apply/v1alpha1", Workspace: loaded.desired.ID.Name, Run: journalHistoryRun(journal)}, err
+}

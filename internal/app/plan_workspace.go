@@ -89,10 +89,7 @@ func (s Service) PreviewPlan(ctx context.Context, request PlanningRequest, path 
 	if len(schedule.Blockers) != 0 {
 		proposals = diff.Changes
 	}
-	mac := hmac.New(sha256.New, loaded.key[:])
-	_, _ = mac.Write([]byte("netstate/plan-commitment/v1"))
-	var key planner.PlanKey
-	mac.Sum(key[:0])
+	key := loaded.planKey()
 	defer clear(key[:])
 	artifact, err := planner.NewPlanArtifact(key, planner.PlanRequest{
 		Inputs: inputs, CreatedAt: now, ExpiresAt: loaded.expires, Schedule: schedule, Proposals: proposals,
@@ -100,6 +97,18 @@ func (s Service) PreviewPlan(ctx context.Context, request PlanningRequest, path 
 	if err != nil {
 		return PlanView{}, err
 	}
+	return savePlanView(ctx, artifact, path)
+}
+
+func (p *planningState) planKey() planner.PlanKey {
+	mac := hmac.New(sha256.New, p.key[:])
+	_, _ = mac.Write([]byte("netstate/plan-commitment/v1"))
+	var key planner.PlanKey
+	mac.Sum(key[:0])
+	return key
+}
+
+func savePlanView(ctx context.Context, artifact planner.PlanArtifact, path string) (PlanView, error) {
 	review, err := artifact.Review()
 	if err != nil {
 		return PlanView{}, err
@@ -137,6 +146,11 @@ func (s Service) Drift(ctx context.Context, request PlanningRequest, now time.Ti
 }
 
 func loadPlanningState(ctx context.Context, request PlanningRequest, now time.Time) (*planningState, error) {
+	return openPlanningState(ctx, request, now, state.OpenReadOnly)
+}
+
+func openPlanningState(ctx context.Context, request PlanningRequest, now time.Time,
+	open func(context.Context, string, intent.Name) (*state.Store, error)) (*planningState, error) {
 	if len(request.SnapshotIDs) == 0 || request.MaxAge <= 0 || now.IsZero() {
 		return nil, ErrMissingObservation
 	}
@@ -148,7 +162,7 @@ func loadPlanningState(ctx context.Context, request PlanningRequest, now time.Ti
 	if err != nil {
 		return nil, err
 	}
-	store, err := state.OpenReadOnly(ctx, request.StateDir, desired.ID.Name)
+	store, err := open(ctx, request.StateDir, desired.ID.Name)
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, state.ErrNotFound) {
 		return nil, fmt.Errorf("%w: run discover or select its state directory", ErrMissingObservation)
 	}

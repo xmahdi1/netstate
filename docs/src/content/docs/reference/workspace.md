@@ -57,7 +57,7 @@ Defaults apply to interfaces listed as targets. Two different values at the same
 | `Segment` | `vlanId` |
 | `StaticRoute` | `destination`, `nextHop`, `egress`, `routingContext` |
 
-These settings express intent. The current CLI validates and previews offline, with device operations still in development.
+These settings express intent. Check your platform guide for supported discovery and writes. [Platform drivers](/reference/platforms/)
 
 ## Validate a workspace
 

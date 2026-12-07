@@ -75,16 +75,7 @@ func (s Service) History(ctx context.Context, req HistoryRequest) (HistoryView, 
 		if err != nil {
 			return HistoryView{}, err
 		}
-		run := historyRun(record.ExecutionRecord)
-		for _, op := range record.Operations {
-			run.Operations = append(run.Operations, HistoryOperation{
-				Position: op.Position, Device: op.Device, Resource: op.Resource, IntentDigest: planner.PlanDigest(op.Digest),
-				Status: op.Status, StartedAt: op.StartedAt, ResultAt: op.ResultAt, Reconciled: op.Reconciled,
-				ReconciledAt: op.ReconciledAt, Evidence: planner.PlanDigest(op.Evidence),
-				ReadbackSnapshot: op.ReadbackSnapshot, Readback: op.Readback,
-			})
-		}
-		view.Runs = append(view.Runs, run)
+		view.Runs = append(view.Runs, journalHistoryRun(record))
 		return view, nil
 	}
 
@@ -104,6 +95,19 @@ func (s Service) History(ctx context.Context, req HistoryRequest) (HistoryView, 
 		view.Runs = append(view.Runs, historyRun(record))
 	}
 	return view, nil
+}
+
+func journalHistoryRun(record state.ExecutionJournal) HistoryRun {
+	run := historyRun(record.ExecutionRecord)
+	for _, op := range record.Operations {
+		run.Operations = append(run.Operations, HistoryOperation{
+			Position: op.Position, Device: op.Device, Resource: op.Resource, IntentDigest: planner.PlanDigest(op.Digest),
+			Status: op.Status, StartedAt: op.StartedAt, ResultAt: op.ResultAt, Reconciled: op.Reconciled,
+			ReconciledAt: op.ReconciledAt, Evidence: planner.PlanDigest(op.Evidence),
+			ReadbackSnapshot: op.ReadbackSnapshot, Readback: op.Readback,
+		})
+	}
+	return run
 }
 
 func historyRun(record state.ExecutionRecord) HistoryRun {
