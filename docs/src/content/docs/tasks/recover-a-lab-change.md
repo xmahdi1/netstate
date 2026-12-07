@@ -60,3 +60,14 @@ If the fresh MTU matches the original value or the intended value, history shows
 | Earlier operation `applied`, later operation `not_applied` | Read the device again. Plan from the settings that are present now. |
 | Operation `unknown` or `partial` | Confirm earlier requests have settled, then use `reconcile` for the supported lab MTU change. If readback cannot establish the result, inspect the device before making another change. |
 | Recovery `needs_intervention` | Check the device from the management console. Inspect the recovery run in history and keep its plan file for reconciliation. |
+
+### If the Linux lab rebooted
+
+Use the console to confirm that the management interface is up. Run the MTU check in the namespace that contains the configured interface.
+
+```sh
+ip -br address
+ip -j link show dev transit | jq -r '.[0].mtu'
+```
+
+The lab enrollment is tied to the old boot. When reconciliation reports an identity mismatch, keep the state directory and plan for manual review. Confirm the new device identity and collect fresh observations before planning a new change. The interrupted run stays locked for review.
