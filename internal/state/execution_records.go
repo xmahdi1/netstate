@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-type ExecutionJournal struct {
+type ExecutionRecord struct {
 	ID            RunID
 	Plan          Digest
 	Prepared      bool
@@ -16,7 +16,11 @@ type ExecutionJournal struct {
 	FinishedAt    time.Time
 	RecoveryOf    RunID
 	Recovery      RecoveryStatus
-	Operations    []JournalOperation
+}
+
+type ExecutionJournal struct {
+	ExecutionRecord
+	Operations []JournalOperation
 }
 
 type JournalOperation struct {
@@ -41,6 +45,38 @@ func (s *Store) UnfinishedExecution(ctx context.Context) (RunID, error) {
 	return id, classify(err)
 }
 
+const executionRecordColumns = `id, plan_digest, prepared, created_at, interrupted_at, finished_at, recovery_of, recovery_status`
+
+// ExecutionRecords lists run metadata in descending ID order. A nonzero
+// before value selects only earlier runs. It does not read operation payloads.
+func (s *Store) ExecutionRecords(ctx context.Context, before RunID, limit int) ([]ExecutionRecord, error) {
+	if before < 0 || limit <= 0 {
+		return nil, ErrInvalidRecord
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	query := `SELECT ` + executionRecordColumns + ` FROM execution_run`
+	var args []any
+	if before != 0 {
+		query += ` WHERE id < ?`
+		args = append(args, before)
+	}
+	rows, err := s.db.QueryContext(ctx, query+` ORDER BY id DESC LIMIT ?`, append(args, limit)...)
+	if err != nil {
+		return nil, classify(err)
+	}
+	defer rows.Close()
+	var records []ExecutionRecord
+	for rows.Next() {
+		record, err := readExecutionRecord(rows)
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, record)
+	}
+	return records, classify(rows.Err())
+}
+
 // ExecutionJournal reads the run and operation records in one snapshot.
 func (s *Store) ExecutionJournal(ctx context.Context, id RunID) (ExecutionJournal, error) {
 	s.mu.RLock()
@@ -51,25 +87,11 @@ func (s *Store) ExecutionJournal(ctx context.Context, id RunID) (ExecutionJourna
 	}
 	defer tx.Rollback()
 
-	record := ExecutionJournal{ID: id}
-	var plan []byte
-	var created string
-	var interrupted, finished sql.NullString
-	var recoveryOf sql.NullInt64
-	var recoveryStatus sql.NullString
-	err = tx.QueryRowContext(ctx, `
-		SELECT plan_digest, prepared, created_at, interrupted_at, finished_at, recovery_of, recovery_status
-		FROM execution_run WHERE id = ?`, id).
-		Scan(&plan, &record.Prepared, &created, &interrupted, &finished, &recoveryOf, &recoveryStatus)
+	run, err := readExecutionRecord(tx.QueryRowContext(ctx, `SELECT `+executionRecordColumns+` FROM execution_run WHERE id = ?`, id))
 	if err != nil {
-		return ExecutionJournal{}, classify(err)
+		return ExecutionJournal{}, err
 	}
-	if len(plan) != len(record.Plan) || record.CreatedAt.UnmarshalText([]byte(created)) != nil ||
-		!readJournalTime(&record.InterruptedAt, interrupted) || !readJournalTime(&record.FinishedAt, finished) {
-		return ExecutionJournal{}, ErrCorrupt
-	}
-	copy(record.Plan[:], plan)
-	record.RecoveryOf, record.Recovery = RunID(recoveryOf.Int64), RecoveryStatus(recoveryStatus.String)
+	record := ExecutionJournal{ExecutionRecord: run}
 
 	rows, err := tx.QueryContext(ctx, `
 		SELECT position, device, resource, intent_digest, status, started_at, result_at,
@@ -92,6 +114,25 @@ func (s *Store) ExecutionJournal(ctx context.Context, id RunID) (ExecutionJourna
 	if err := rows.Err(); err != nil {
 		return ExecutionJournal{}, classify(err)
 	}
+	return record, nil
+}
+
+func readExecutionRecord(row interface{ Scan(...any) error }) (ExecutionRecord, error) {
+	var record ExecutionRecord
+	var plan []byte
+	var created string
+	var interrupted, finished sql.NullString
+	var recoveryOf sql.NullInt64
+	var recoveryStatus sql.NullString
+	if err := row.Scan(&record.ID, &plan, &record.Prepared, &created, &interrupted, &finished, &recoveryOf, &recoveryStatus); err != nil {
+		return ExecutionRecord{}, classify(err)
+	}
+	if len(plan) != len(record.Plan) || record.CreatedAt.UnmarshalText([]byte(created)) != nil ||
+		!readJournalTime(&record.InterruptedAt, interrupted) || !readJournalTime(&record.FinishedAt, finished) {
+		return ExecutionRecord{}, ErrCorrupt
+	}
+	copy(record.Plan[:], plan)
+	record.RecoveryOf, record.Recovery = RunID(recoveryOf.Int64), RecoveryStatus(recoveryStatus.String)
 	return record, nil
 }
 

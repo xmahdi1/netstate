@@ -49,3 +49,4 @@
 - Added separately approved recovery plans for recorded interface admin-state and MTU updates.
 - Record recovery separately and require fresh readback before reporting a restored state.
 - Resolve interrupted interface changes from fresh readback and require a new plan for any further writes.
+- Add `history` to list execution runs and inspect original outcomes alongside later readback.
