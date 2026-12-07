@@ -15,7 +15,7 @@ export default defineConfig({
         { label: 'Platforms', items: ['platforms/linux-frr', 'platforms/nokia-srlinux'] },
         { label: 'Concepts', items: ['concepts/workspaces'] },
         { label: 'Tasks', items: ['tasks/write-ipv4-intent', 'tasks/preview-mixed-network', 'tasks/run-linux-lab', 'tasks/discover-linux-lab', 'tasks/adopt-an-interface', 'tasks/plan-and-drift', 'tasks/apply-a-lab-change', 'tasks/recover-a-lab-change'] },
-        { label: 'Reference', items: ['reference/cli', 'reference/workspace', 'reference/platforms'] },
+        { label: 'Reference', items: ['reference/cli', 'reference/workspace', 'reference/platforms', 'reference/rest-api'] },
       ],
     }),
   ],

@@ -1,0 +1,2175 @@
+openapi: 3.1.1
+info:
+  title: NetState REST API
+  version: 0.1.0
+  description: |-
+    Proposed HTTP interface for the NetState application service.
+    The initial deployment binds to loopback. Remote use requires verified TLS.
+    The HTTP version is independent of intent and artifact versions.
+
+    Every operation requires bearer authentication and the listed permissions.
+    Workspace membership and server-side target enrollment are checked on each request.
+    Read-only jobs use scoped read credentials. Device writes require an exact
+    approved plan, a qualified write profile and separate write credentials where
+    the transport supports them. Client bodies carry identifiers and intent documents.
+    The server resolves state locations, credentials, trust, and endpoints.
+
+    JSON request bodies are limited to 1 MiB. A bundle has at most 64 documents,
+    a job at most 32 device targets or 64 snapshot IDs, and a page at most 100
+    entries (default 25). Workspace queues hold at most 32 active or queued jobs.
+    The initial request rate is 60 per minute per authenticated actor and the initial
+    job execution deadline is 300 seconds. A shorter approval or transport deadline
+    still applies. A timed-out mutation requires evidence before any retry.
+
+    A cursor is tied to the caller, collection and filters. Collections use stable
+    ordering. Unavailable or invalid cursors require starting a new listing.
+    Idempotency keys protect submission across lost responses and restarts. A repeat
+    with identical request bytes returns the original job or resource. A digest
+    mismatch returns a conflict. Retain the binding for at least 24 hours and while
+    a linked operation is unresolved. Recheck the caller's authorization on a repeat.
+    Jobs and execution journals distinguish known failure, verified recovery, and
+    unknown writes. Audit every mutation and failed privileged authorization. The
+    workspace lock prevents concurrent execution and remains held for unresolved writes.
+servers:
+  - url: /api/v1
+tags:
+  - name: Service
+  - name: Workspaces
+  - name: Plans
+  - name: Execution
+  - name: Jobs
+security:
+  - bearerAuth: []
+paths:
+  /healthz:
+    get:
+      operationId: getHealth
+      tags: [Service]
+      summary: Check process health
+      x-netstate-permissions: ['server:read']
+      responses:
+        '200':
+          description: Process is healthy.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Health'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /readyz:
+    get:
+      operationId: getReadiness
+      tags: [Service]
+      summary: Check service readiness
+      x-netstate-permissions: ['server:read']
+      responses:
+        '200':
+          description: Service is ready.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Readiness'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /drivers:
+    get:
+      operationId: listDrivers
+      tags: [Service]
+      summary: List driver profiles
+      x-netstate-permissions: ['server:read']
+      parameters:
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200':
+          description: Driver profiles and their declared evidence, ordered by driver ID.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DriverPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces:
+    get:
+      operationId: listWorkspaces
+      tags: [Workspaces]
+      summary: List visible workspaces
+      x-netstate-permissions: ['workspace:read']
+      parameters:
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200':
+          description: Workspaces visible to the caller, ordered by workspace ID.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkspacePage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+    post:
+      operationId: createWorkspace
+      tags: [Workspaces]
+      summary: Create a workspace
+      description: Store the validated intent bundle atomically under a server-assigned workspace ID.
+      x-netstate-permissions: ['workspace:create']
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateWorkspaceRequest'}
+      responses:
+        '201':
+          description: Created workspace and validated initial revision.
+          headers:
+            Location: {$ref: '#/components/headers/Location'}
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Workspace'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '422': {$ref: '#/components/responses/InvalidIntent'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+    get:
+      operationId: getWorkspace
+      tags: [Workspaces]
+      summary: Get workspace metadata
+      x-netstate-permissions: ['workspace:read']
+      responses:
+        '200':
+          description: Current workspace metadata and revision.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Workspace'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/devices:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+    get:
+      operationId: listDevices
+      tags: [Workspaces]
+      summary: List workspace devices
+      x-netstate-permissions: ['workspace:read']
+      parameters:
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200':
+          description: Device identities and driver IDs in the current revision, ordered by scope and
+            name.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DevicePage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/intent:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+    put:
+      operationId: replaceIntent
+      tags: [Workspaces]
+      summary: Replace a workspace's intent
+      description: Compare the strong If-Match value with the current revision and store the validated
+        bundle in one transaction. Historical jobs and plans retain their original revision.
+      x-netstate-permissions: ['workspace:write']
+      parameters:
+        - {$ref: '#/components/parameters/IfMatch'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/IntentBundle'}
+      responses:
+        '200':
+          description: Workspace with the new validated revision.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Workspace'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '412': {$ref: '#/components/responses/RevisionMismatch'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '422': {$ref: '#/components/responses/InvalidIntent'}
+        '428': {$ref: '#/components/responses/RevisionRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/validations:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+    post:
+      operationId: validateIntent
+      tags: [Workspaces]
+      summary: Validate a stored revision
+      description: Run the same offline validation as the CLI. Invalid intent returns diagnostics with
+        a 422 problem.
+      x-netstate-permissions: ['workspace:read']
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RevisionRequest'}
+      responses:
+        '200':
+          description: Valid workspace intent.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ValidationReport'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '422': {$ref: '#/components/responses/InvalidIntent'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/compilations:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+    post:
+      operationId: compileIntent
+      tags: [Workspaces]
+      summary: Compile a stored revision
+      description: Compile offline using the shared compiler. The result is a redacted provisional preview
+        with no execution authority.
+      x-netstate-permissions: ['workspace:read']
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CompileRequest'}
+      responses:
+        '202': {$ref: '#/components/responses/JobAccepted'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '422': {$ref: '#/components/responses/InvalidIntent'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/discoveries:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+    post:
+      operationId: discoverDevices
+      tags: [Workspaces]
+      summary: Discover enrolled devices
+      description: Resolve the explicit device IDs against server enrollment. Use verified read-only device
+        sessions and save snapshots with unknown fields intact.
+      x-netstate-permissions: ['device:discover']
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DiscoveryRequest'}
+      responses:
+        '202': {$ref: '#/components/responses/JobAccepted'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '422': {$ref: '#/components/responses/InvalidIntent'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/snapshots/{snapshotId}:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+      - {$ref: '#/components/parameters/SnapshotId'}
+    get:
+      operationId: getSnapshot
+      tags: [Workspaces]
+      summary: Read a saved observation
+      x-netstate-permissions: ['workspace:read']
+      responses:
+        '200':
+          description: Redacted observation. Unknown and absent fields stay distinct.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SnapshotView'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/adoptions/preview:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+    post:
+      operationId: previewAdoption
+      tags: [Workspaces]
+      summary: Review existing fields for adoption
+      description: Preview the present fields selected by the revision's scoped management.adopt declarations
+        and one fresh saved snapshot.
+      x-netstate-permissions: ['workspace:read']
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdoptionPreviewRequest'}
+      responses:
+        '200':
+          description: Redacted adoption preview and exact review ID.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdoptionView'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '422': {$ref: '#/components/responses/InvalidIntent'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/adoptions:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+    post:
+      operationId: adoptFields
+      tags: [Workspaces]
+      summary: Adopt reviewed fields
+      description: Require the exact adoption review ID, current revision, and fresh snapshot. Record
+        ownership under the workspace lock. Adoption changes workspace state only.
+      x-netstate-permissions: ['workspace:adopt']
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdoptionRequest'}
+      responses:
+        '200':
+          description: The reviewed ownership was recorded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdoptionView'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '422': {$ref: '#/components/responses/InvalidIntent'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/plans:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+    post:
+      operationId: createPlan
+      tags: [Plans]
+      summary: Build a plan from saved observations
+      description: Bind the selected snapshots and revision to the reviewed plan. The default preview
+        is read-only. For apply mode, require the qualified scope and policy of the shared application
+        service. A blocked or empty plan has no write authority.
+      x-netstate-permissions: ['plan:create']
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PlanRequest'}
+      responses:
+        '202': {$ref: '#/components/responses/JobAccepted'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '422': {$ref: '#/components/responses/InvalidIntent'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/plans/{planId}:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+      - {$ref: '#/components/parameters/PlanId'}
+    get:
+      operationId: getPlan
+      tags: [Plans]
+      summary: Read an immutable plan
+      x-netstate-permissions: ['workspace:read']
+      responses:
+        '200':
+          description: Redacted plan and current expiry status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlanView'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/plans/{planId}/approvals:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+      - {$ref: '#/components/parameters/PlanId'}
+    post:
+      operationId: approvePlan
+      tags: [Plans]
+      summary: Approve the exact plan
+      description: Require an authenticated approver and a current executable plan. The body and path
+        must identify the same plan. The server binds actor, targets and policy, caps approval expiry
+        at plan expiry, and enforces any separation of duties. High-risk changes need explicit opt-in.
+        Approval never starts a write.
+      x-netstate-permissions: ['plan:approve']
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ApprovalRequest'}
+      responses:
+        '201':
+          description: Recorded approval for the exact plan and policy.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Approval'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '422': {$ref: '#/components/responses/InvalidIntent'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/plans/{planId}/applies:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+      - {$ref: '#/components/parameters/PlanId'}
+    post:
+      operationId: applyPlan
+      tags: [Plans]
+      summary: Queue an approved apply
+      description: Require an operator, a separately recorded valid approval for the same plan and current
+        policy, and a qualified enrolled scope. Bind the approval to one durable job atomically. The worker
+        rechecks approval, identity, freshness, management and recovery evidence under the workspace lock
+        before dispatch. A recovery plan uses the same path with recovery authorization.
+      x-netstate-permissions: ['plan:apply']
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ApplyRequest'}
+      responses:
+        '202': {$ref: '#/components/responses/JobAccepted'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '422': {$ref: '#/components/responses/InvalidIntent'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/drift-checks:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+    post:
+      operationId: checkDrift
+      tags: [Workspaces]
+      summary: Compare saved state with intent
+      description: Report desired changes, unmanaged state, and external drift without making device changes.
+      x-netstate-permissions: ['workspace:read']
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ObservationRequest'}
+      responses:
+        '202': {$ref: '#/components/responses/JobAccepted'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '422': {$ref: '#/components/responses/InvalidIntent'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/runs:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+    get:
+      operationId: listRuns
+      tags: [Execution]
+      summary: List execution runs
+      x-netstate-permissions: ['workspace:read']
+      parameters:
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200':
+          description: Run summaries, newest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RunPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/runs/{runId}:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+      - {$ref: '#/components/parameters/RunId'}
+    get:
+      operationId: getRun
+      tags: [Execution]
+      summary: Inspect an execution run
+      x-netstate-permissions: ['workspace:read']
+      responses:
+        '200':
+          description: Run and operation journal, including separately recorded readback.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Run'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/runs/{runId}/verifications:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+      - {$ref: '#/components/parameters/RunId'}
+    post:
+      operationId: verifyRun
+      tags: [Execution]
+      summary: Verify a run against its plan
+      description: Verify the identified run against its exact plan and fresh independent observations.
+        A failed or unknown readback cannot advance the baseline.
+      x-netstate-permissions: ['run:verify']
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RunPlanRequest'}
+      responses:
+        '202': {$ref: '#/components/responses/JobAccepted'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '422': {$ref: '#/components/responses/InvalidIntent'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/runs/{runId}/recovery-plans:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+      - {$ref: '#/components/parameters/RunId'}
+    post:
+      operationId: planRecovery
+      tags: [Execution]
+      summary: Prepare a recovery plan
+      description: Use the original run, its plan and verified current snapshots to preview eligible compensation.
+        Execution needs a new, separately approved recovery plan.
+      x-netstate-permissions: ['run:recover']
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RecoveryRequest'}
+      responses:
+        '202': {$ref: '#/components/responses/JobAccepted'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '422': {$ref: '#/components/responses/InvalidIntent'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/runs/{runId}/reconciliations:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+      - {$ref: '#/components/parameters/RunId'}
+    post:
+      operationId: reconcileRun
+      tags: [Execution]
+      summary: Read back an interrupted run
+      description: Require confirmation that earlier requests settled. Read the verified device again,
+        retain original journal outcomes, and resolve supported interrupted operations only with conclusive
+        evidence. Reconciliation never dispatches a write.
+      x-netstate-permissions: ['run:recover']
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReconcileRequest'}
+      responses:
+        '202': {$ref: '#/components/responses/JobAccepted'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '422': {$ref: '#/components/responses/InvalidIntent'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/jobs/{jobId}:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+      - {$ref: '#/components/parameters/JobId'}
+    get:
+      operationId: getJob
+      tags: [Jobs]
+      summary: Read job status and its result
+      x-netstate-permissions: ['workspace:read']
+      responses:
+        '200':
+          description: Durable job state. HTTP success describes the read, regardless of the job outcome.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Job'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/jobs/{jobId}/events:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+      - {$ref: '#/components/parameters/JobId'}
+    get:
+      operationId: listJobEvents
+      tags: [Jobs]
+      summary: List job events
+      x-netstate-permissions: ['workspace:read']
+      parameters:
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200':
+          description: Redacted events in sequence order.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/JobEventPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/jobs/{jobId}/cancel:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+      - {$ref: '#/components/parameters/JobId'}
+    post:
+      operationId: cancelJob
+      tags: [Jobs]
+      summary: Request safe cancellation
+      description: A queued job can be canceled before dispatch. An active worker stops new writes at
+        a safe boundary. In-flight changes may still take effect. An uncertain outcome needs intervention.
+        Repeating this request is safe.
+      x-netstate-permissions: ['job:cancel']
+      responses:
+        '200':
+          description: Current job after recording the request, or its existing terminal state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Job'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /workspaces/{workspaceId}/audit-events:
+    parameters:
+      - {$ref: '#/components/parameters/WorkspaceId'}
+    get:
+      operationId: listAuditEvents
+      tags: [Execution]
+      summary: Read workspace audit events
+      x-netstate-permissions: ['audit:read']
+      parameters:
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200':
+          description: Redacted workspace audit records, newest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AuditPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: A server-issued token. Actor identity and permissions come from the server.
+  parameters:
+    WorkspaceId:
+      name: workspaceId
+      in: path
+      description: Server-assigned workspace ID.
+      required: true
+      schema: {$ref: '#/components/schemas/OpaqueId'}
+    JobId:
+      name: jobId
+      in: path
+      description: Durable job ID.
+      required: true
+      schema: {$ref: '#/components/schemas/OpaqueId'}
+    PlanId:
+      name: planId
+      in: path
+      description: Exact immutable plan digest.
+      required: true
+      schema: {$ref: '#/components/schemas/PlanDigest'}
+    RunId:
+      name: runId
+      in: path
+      description: Execution run ID in this workspace.
+      required: true
+      schema: {$ref: '#/components/schemas/RecordId'}
+    SnapshotId:
+      name: snapshotId
+      in: path
+      description: Saved observation ID in this workspace.
+      required: true
+      schema: {$ref: '#/components/schemas/RecordId'}
+    Limit:
+      name: limit
+      in: query
+      description: Maximum items to return.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 25
+    Cursor:
+      name: cursor
+      in: query
+      description: Use nextCursor from the previous page with the same collection and filters.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 512
+    IfMatch:
+      name: If-Match
+      in: header
+      description: Exact strong ETag obtained from the workspace. A wildcard or weak validator is invalid.
+      required: true
+      schema: {$ref: '#/components/schemas/StrongETag'}
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: Reuse the same key and request bytes to check an ambiguous submission. Keys are scoped
+        to actor, workspace when present, and operation including the target resource.
+      required: true
+      schema:
+        type: string
+        pattern: ^[a-zA-Z0-9_-]{1,128}$
+  headers:
+    Location:
+      description: Relative API path to the created resource or durable job.
+      schema:
+        type: string
+        format: uri-reference
+    ETag:
+      description: Strong validator for this workspace revision.
+      schema: {$ref: '#/components/schemas/StrongETag'}
+    Retry-After:
+      description: Whole seconds to wait before retrying.
+      schema:
+        type: integer
+        minimum: 1
+    WWW-Authenticate:
+      description: Bearer token challenge.
+      schema:
+        type: string
+        const: Bearer
+  responses:
+    JobAccepted:
+      description: Accepted for durable execution. Follow Location to get the outcome.
+      headers:
+        Location: {$ref: '#/components/headers/Location'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Job'}
+    BadRequest:
+      description: Invalid JSON, parameters, cursor, or request shape.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Problem'}
+              - type: object
+                properties:
+                  code:
+                    type: string
+                    enum: [invalid_request]
+                  status:
+                    type: integer
+                    const: 400
+    Unauthenticated:
+      description: Missing or invalid bearer token.
+      headers:
+        WWW-Authenticate: {$ref: '#/components/headers/WWW-Authenticate'}
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Problem'}
+              - type: object
+                properties:
+                  code:
+                    type: string
+                    enum: [unauthenticated]
+                  status:
+                    type: integer
+                    const: 401
+    Forbidden:
+      description: The authenticated actor lacks permission or the applicable policy denies the operation.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Problem'}
+              - type: object
+                properties:
+                  code:
+                    type: string
+                    enum: [forbidden, approval_required]
+                  status:
+                    type: integer
+                    const: 403
+    NotFound:
+      description: The resource is missing or outside the caller's visibility.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Problem'}
+              - type: object
+                properties:
+                  code:
+                    type: string
+                    enum: [not_found]
+                  status:
+                    type: integer
+                    const: 404
+    Conflict:
+      description: Workspace state, plan, approval, job, or idempotency conflict.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Problem'}
+              - type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - workspace_locked
+                      - revision_conflict
+                      - plan_stale
+                      - approval_conflict
+                      - job_conflict
+                      - idempotency_conflict
+                      - precondition_failed
+                  status:
+                    type: integer
+                    const: 409
+    RevisionMismatch:
+      description: The If-Match revision is stale.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Problem'}
+              - type: object
+                properties:
+                  code:
+                    type: string
+                    enum: [revision_mismatch]
+                  status:
+                    type: integer
+                    const: 412
+    TooLarge:
+      description: The request exceeds the maximum body size.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Problem'}
+              - type: object
+                properties:
+                  code:
+                    type: string
+                    enum: [request_too_large]
+                  status:
+                    type: integer
+                    const: 413
+    UnsupportedMedia:
+      description: The request body must use application/json.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Problem'}
+              - type: object
+                properties:
+                  code:
+                    type: string
+                    enum: [unsupported_media_type]
+                  status:
+                    type: integer
+                    const: 415
+    InvalidIntent:
+      description: The bundle, intent, or selected scope fails semantic validation.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Problem'}
+              - type: object
+                properties:
+                  code:
+                    type: string
+                    enum: [invalid_intent, unsupported_feature]
+                  status:
+                    type: integer
+                    const: 422
+    RevisionRequired:
+      description: A current strong If-Match revision is required.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Problem'}
+              - type: object
+                properties:
+                  code:
+                    type: string
+                    enum: [revision_required]
+                  status:
+                    type: integer
+                    const: 428
+    RateLimited:
+      description: A request rate or job admission limit was exceeded.
+      headers:
+        Retry-After: {$ref: '#/components/headers/Retry-After'}
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Problem'}
+              - type: object
+                properties:
+                  code:
+                    type: string
+                    enum: [rate_limited]
+                  status:
+                    type: integer
+                    const: 429
+    Unavailable:
+      description: The server is temporarily unable to accept the operation.
+      headers:
+        Retry-After: {$ref: '#/components/headers/Retry-After'}
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Problem'}
+              - type: object
+                properties:
+                  code:
+                    type: string
+                    enum: [not_ready, transport_unavailable]
+                  status:
+                    type: integer
+                    const: 503
+    UnexpectedError:
+      description: The server could not complete the request.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Problem'}
+              - type: object
+                properties:
+                  code:
+                    type: string
+                    enum: [internal_error]
+  schemas:
+    Name:
+      type: string
+      pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+      maxLength: 128
+    OpaqueId:
+      type: string
+      format: uuid
+    Revision:
+      type: string
+      pattern: ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$
+    StrongETag:
+      type: string
+      pattern: ^"[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}"$
+    PlanDigest:
+      type: string
+      pattern: ^[0-9a-f]{64}$
+    RecordId:
+      type: integer
+      format: int64
+      minimum: 1
+    Timestamp:
+      type: string
+      format: date-time
+    ResourceField:
+      type: string
+      enum:
+        - adminState
+        - description
+        - mtu
+        - ipv4
+        - switching
+        - vlanId
+        - destination
+        - nextHop
+        - egress
+        - routingContext
+    ReviewValue:
+      description: A normalized JSON field value. Private fields are omitted or redacted.
+      anyOf:
+        - type: string
+        - type: integer
+        - type: 'null'
+        - {$ref: '#/components/schemas/ResourceId'}
+        - {$ref: '#/components/schemas/IPv4Value'}
+        - {$ref: '#/components/schemas/SwitchingValue'}
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: ok
+    Readiness:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: ready
+    IntentName:
+      type: string
+      pattern: ^[a-zA-Z0-9][a-zA-Z0-9_.-]*(/[a-zA-Z0-9][a-zA-Z0-9_.-]*)*$
+      maxLength: 256
+      description: A relative logical bundle name. The server resolves verified sources within this bundle
+        only.
+    IntentFile:
+      type: object
+      description: UTF-8 YAML or JSON document text.
+      additionalProperties: false
+      required: [name, content]
+      properties:
+        name: {$ref: '#/components/schemas/IntentName'}
+        content:
+          type: string
+          minLength: 1
+          maxLength: 1048576
+    IntentBundle:
+      type: object
+      description: The manifest must name a supplied file. Each file name is unique. Absolute paths, traversal,
+        archives and remote URLs are rejected.
+      additionalProperties: false
+      required: [manifest, files]
+      properties:
+        manifest: {$ref: '#/components/schemas/IntentName'}
+        files:
+          type: array
+          items: {$ref: '#/components/schemas/IntentFile'}
+          minItems: 1
+          maxItems: 64
+    CreateWorkspaceRequest:
+      type: object
+      additionalProperties: false
+      required: [intent]
+      properties:
+        intent: {$ref: '#/components/schemas/IntentBundle'}
+    Workspace:
+      type: object
+      required: [id, name, revision, createdAt, updatedAt]
+      properties:
+        id: {$ref: '#/components/schemas/OpaqueId'}
+        name: {$ref: '#/components/schemas/Name'}
+        revision: {$ref: '#/components/schemas/Revision'}
+        createdAt: {$ref: '#/components/schemas/Timestamp'}
+        updatedAt: {$ref: '#/components/schemas/Timestamp'}
+    ResourceId:
+      type: object
+      required: [workspace, kind, name]
+      properties:
+        workspace: {$ref: '#/components/schemas/Name'}
+        kind:
+          type: string
+          minLength: 1
+        scope: {$ref: '#/components/schemas/Name'}
+        name: {$ref: '#/components/schemas/Name'}
+    IPv4Value:
+      type: object
+      required: [addresses]
+      properties:
+        routingContext:
+          anyOf:
+            - {$ref: '#/components/schemas/ResourceId'}
+            - type: 'null'
+        addresses:
+          type: array
+          items:
+            type: string
+          minItems: 1
+    SwitchingValue:
+      type: object
+      required: [mode]
+      properties:
+        mode:
+          type: string
+          enum: [access, trunk]
+        accessSegment: {$ref: '#/components/schemas/ResourceId'}
+        allowedSegments:
+          type: array
+          items: {$ref: '#/components/schemas/ResourceId'}
+        nativeSegment: {$ref: '#/components/schemas/ResourceId'}
+        taggedOnly:
+          type: boolean
+    DeviceRef:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {$ref: '#/components/schemas/Name'}
+        scope: {$ref: '#/components/schemas/Name'}
+    Device:
+      type: object
+      required: [id, driver]
+      properties:
+        id: {$ref: '#/components/schemas/ResourceId'}
+        driver:
+          type: string
+          minLength: 1
+    Profile:
+      type: object
+      required: [platform, osRelease, transport]
+      properties:
+        platform:
+          type: string
+          minLength: 1
+        osRelease:
+          type: string
+          minLength: 1
+        transport:
+          type: string
+          minLength: 1
+    CapabilityRequest:
+      type: object
+      required: [platform, osRelease, transport, feature, operation, mode]
+      properties:
+        platform:
+          type: string
+          minLength: 1
+        osRelease:
+          type: string
+          minLength: 1
+        transport:
+          type: string
+          minLength: 1
+        feature:
+          type: string
+          minLength: 1
+        operation:
+          type: string
+          enum: [render, discover, plan, apply, verify, recover]
+        mode:
+          type: string
+          enum: [scoped, authoritative]
+    Capability:
+      type: object
+      required:
+        - platform
+        - osRelease
+        - transport
+        - feature
+        - operation
+        - mode
+        - evidence
+        - evidenceRef
+      properties:
+        platform:
+          type: string
+          minLength: 1
+        osRelease:
+          type: string
+          minLength: 1
+        transport:
+          type: string
+          minLength: 1
+        feature:
+          type: string
+          minLength: 1
+        operation:
+          type: string
+          enum: [render, discover, plan, apply, verify, recover]
+        mode:
+          type: string
+          enum: [scoped, authoritative]
+        evidence:
+          type: string
+          enum: [fixture, lab]
+        evidenceRef:
+          type: string
+          minLength: 1
+    Driver:
+      type: object
+      required: [id, capabilities]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        capabilities:
+          type: array
+          items: {$ref: '#/components/schemas/Capability'}
+    Diagnostic:
+      type: object
+      description: Safe diagnostic. The server uses logical bundle names and filters sensitive or host-local
+        values.
+      required: [code, path, message]
+      properties:
+        code:
+          type: string
+          minLength: 1
+        path:
+          type: string
+          maxLength: 1024
+        file: {$ref: '#/components/schemas/IntentName'}
+        message:
+          type: string
+          minLength: 1
+          maxLength: 1024
+    ValidationReport:
+      type: object
+      required: [apiVersion, valid, diagnostics]
+      properties:
+        apiVersion:
+          type: string
+          const: netstate.io/validate/v1alpha1
+        valid:
+          type: boolean
+          const: true
+        diagnostics:
+          type: array
+          items: {$ref: '#/components/schemas/Diagnostic'}
+          maxItems: 100
+    SourceLocation:
+      type: object
+      required: [file, line]
+      properties:
+        file: {$ref: '#/components/schemas/IntentName'}
+        line:
+          type: integer
+          minimum: 1
+    NativePreview:
+      type: object
+      required: [device, driver, profile, text]
+      properties:
+        device: {$ref: '#/components/schemas/ResourceId'}
+        driver:
+          type: string
+          minLength: 1
+        profile: {$ref: '#/components/schemas/Profile'}
+        source: {$ref: '#/components/schemas/SourceLocation'}
+        text:
+          type: string
+          description: Redacted native preview for display only.
+    CompileOutput:
+      type: object
+      description: The remote report returns reviewable previews and omits the canonical workspace and
+        local filenames.
+      required: [previews, provisional, applicable]
+      properties:
+        previews:
+          type: array
+          items: {$ref: '#/components/schemas/NativePreview'}
+          maxItems: 32
+        provisional:
+          type: boolean
+          const: true
+        applicable:
+          type: boolean
+          const: false
+    CompileReport:
+      type: object
+      required: [apiVersion, diagnostics]
+      properties:
+        apiVersion:
+          type: string
+          const: netstate.io/compile/v1alpha1
+        diagnostics:
+          type: array
+          items: {$ref: '#/components/schemas/Diagnostic'}
+          maxItems: 100
+        output: {$ref: '#/components/schemas/CompileOutput'}
+    RevisionRequest:
+      type: object
+      additionalProperties: false
+      required: [revision]
+      properties:
+        revision: {$ref: '#/components/schemas/Revision'}
+    CompileRequest:
+      type: object
+      description: When targets are omitted, select the whole revision up to the target limit.
+      additionalProperties: false
+      required: [revision]
+      properties:
+        revision: {$ref: '#/components/schemas/Revision'}
+        targets:
+          type: array
+          items: {$ref: '#/components/schemas/DeviceRef'}
+          minItems: 1
+          maxItems: 32
+          uniqueItems: true
+    DiscoveryRequest:
+      type: object
+      additionalProperties: false
+      required: [revision, targets]
+      properties:
+        revision: {$ref: '#/components/schemas/Revision'}
+        targets:
+          type: array
+          items: {$ref: '#/components/schemas/DeviceRef'}
+          minItems: 1
+          maxItems: 32
+          uniqueItems: true
+    AdoptionPreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [revision, snapshotId]
+      properties:
+        revision: {$ref: '#/components/schemas/Revision'}
+        snapshotId: {$ref: '#/components/schemas/RecordId'}
+    AdoptionRequest:
+      type: object
+      additionalProperties: false
+      required: [revision, snapshotId, adoptionId]
+      properties:
+        revision: {$ref: '#/components/schemas/Revision'}
+        snapshotId: {$ref: '#/components/schemas/RecordId'}
+        adoptionId: {$ref: '#/components/schemas/PlanDigest'}
+    ObservationRequest:
+      type: object
+      additionalProperties: false
+      required: [revision, snapshotIds]
+      properties:
+        revision: {$ref: '#/components/schemas/Revision'}
+        snapshotIds:
+          type: array
+          items: {$ref: '#/components/schemas/RecordId'}
+          minItems: 1
+          maxItems: 64
+          uniqueItems: true
+        maxAgeSeconds:
+          type: integer
+          minimum: 1
+          maximum: 900
+          default: 900
+    PlanRequest:
+      type: object
+      description: For-apply mode requires an enrolled writable profile. The initial local MTU workflow
+        requires one snapshot.
+      additionalProperties: false
+      required: [revision, snapshotIds]
+      properties:
+        revision: {$ref: '#/components/schemas/Revision'}
+        snapshotIds:
+          type: array
+          items: {$ref: '#/components/schemas/RecordId'}
+          minItems: 1
+          maxItems: 64
+          uniqueItems: true
+        maxAgeSeconds:
+          type: integer
+          minimum: 1
+          maximum: 900
+          default: 900
+        mode:
+          type: string
+          enum: [preview, for-apply]
+          default: preview
+    RunPlanRequest:
+      type: object
+      additionalProperties: false
+      required: [planId]
+      properties:
+        planId: {$ref: '#/components/schemas/PlanDigest'}
+    RecoveryRequest:
+      type: object
+      additionalProperties: false
+      required: [planId, revision, snapshotIds]
+      properties:
+        planId: {$ref: '#/components/schemas/PlanDigest'}
+        revision: {$ref: '#/components/schemas/Revision'}
+        snapshotIds:
+          type: array
+          items: {$ref: '#/components/schemas/RecordId'}
+          minItems: 1
+          maxItems: 64
+          uniqueItems: true
+    ReconcileRequest:
+      type: object
+      additionalProperties: false
+      required: [planId, confirmSettled]
+      properties:
+        planId: {$ref: '#/components/schemas/PlanDigest'}
+        confirmSettled:
+          type: boolean
+          const: true
+    Field:
+      type: object
+      required: [device, resource, field]
+      properties:
+        device: {$ref: '#/components/schemas/ResourceId'}
+        resource: {$ref: '#/components/schemas/ResourceId'}
+        field: {$ref: '#/components/schemas/ResourceField'}
+    ObservedField:
+      type: object
+      required: [device, resource, field, state]
+      properties:
+        device: {$ref: '#/components/schemas/ResourceId'}
+        resource: {$ref: '#/components/schemas/ResourceId'}
+        field: {$ref: '#/components/schemas/ResourceField'}
+        state:
+          type: string
+          enum: [present, absent, unknown]
+        value: {$ref: '#/components/schemas/ReviewValue'}
+        redacted:
+          type: boolean
+    SnapshotView:
+      type: object
+      required: [apiVersion, id, device, capturedAt, complete, fields]
+      properties:
+        apiVersion:
+          type: string
+          const: netstate.io/snapshot-view/v1alpha1
+        id: {$ref: '#/components/schemas/RecordId'}
+        device: {$ref: '#/components/schemas/ResourceId'}
+        capturedAt: {$ref: '#/components/schemas/Timestamp'}
+        complete:
+          type: boolean
+        fields:
+          type: array
+          items: {$ref: '#/components/schemas/ObservedField'}
+    AdoptionView:
+      type: object
+      required: [apiVersion, id, snapshot, adopted]
+      properties:
+        apiVersion:
+          type: string
+          const: netstate.io/adoption/v1alpha1
+        id: {$ref: '#/components/schemas/PlanDigest'}
+        snapshot: {$ref: '#/components/schemas/SnapshotView'}
+        adopted:
+          type: boolean
+    DiscoveryReport:
+      type: object
+      required: [snapshots]
+      properties:
+        snapshots:
+          type: array
+          items: {$ref: '#/components/schemas/SnapshotView'}
+          maxItems: 32
+    DriftField:
+      type: object
+      required: [device, resource, field, class, owned, observedState]
+      properties:
+        device: {$ref: '#/components/schemas/ResourceId'}
+        resource: {$ref: '#/components/schemas/ResourceId'}
+        field: {$ref: '#/components/schemas/ResourceField'}
+        class:
+          type: string
+          enum:
+            - unmanaged
+            - in_sync
+            - desired_change
+            - external_drift
+            - unknown
+            - ownership_conflict
+        owned:
+          type: boolean
+        observedState:
+          type: string
+          enum: [present, absent, unknown]
+        observed: {$ref: '#/components/schemas/ReviewValue'}
+        desired: {$ref: '#/components/schemas/ReviewValue'}
+        reason:
+          type: string
+        redacted:
+          type: boolean
+    DriftView:
+      type: object
+      required: [apiVersion, workspace, snapshotIds, fields]
+      properties:
+        apiVersion:
+          type: string
+          const: netstate.io/drift/v1alpha1
+        workspace: {$ref: '#/components/schemas/Name'}
+        snapshotIds:
+          type: array
+          items: {$ref: '#/components/schemas/RecordId'}
+          minItems: 1
+          maxItems: 64
+          uniqueItems: true
+        fields:
+          type: array
+          items: {$ref: '#/components/schemas/DriftField'}
+    PlanSnapshot:
+      type: object
+      required: [id, device, digest, capturedAt]
+      properties:
+        id: {$ref: '#/components/schemas/RecordId'}
+        device: {$ref: '#/components/schemas/ResourceId'}
+        digest: {$ref: '#/components/schemas/PlanDigest'}
+        capturedAt: {$ref: '#/components/schemas/Timestamp'}
+    PlanTarget:
+      type: object
+      required: [device, driver, driverDigest, capabilityDigest, snapshots]
+      properties:
+        device: {$ref: '#/components/schemas/ResourceId'}
+        driver:
+          type: string
+        driverDigest: {$ref: '#/components/schemas/PlanDigest'}
+        capabilityDigest: {$ref: '#/components/schemas/PlanDigest'}
+        snapshots:
+          type: array
+          items: {$ref: '#/components/schemas/PlanSnapshot'}
+    PlanBinding:
+      type: object
+      required:
+        - workspace
+        - mode
+        - desiredDigest
+        - engineDigest
+        - policyDigest
+        - targets
+      properties:
+        workspace: {$ref: '#/components/schemas/ResourceId'}
+        mode:
+          type: string
+          enum: [scoped, authoritative]
+        desiredDigest: {$ref: '#/components/schemas/PlanDigest'}
+        engineDigest: {$ref: '#/components/schemas/PlanDigest'}
+        policyDigest: {$ref: '#/components/schemas/PlanDigest'}
+        targets:
+          type: array
+          items: {$ref: '#/components/schemas/PlanTarget'}
+    PlanProposal:
+      type: object
+      required: [device, resource, field, kind]
+      properties:
+        device: {$ref: '#/components/schemas/ResourceId'}
+        resource: {$ref: '#/components/schemas/ResourceId'}
+        field: {$ref: '#/components/schemas/ResourceField'}
+        kind:
+          type: string
+          enum: [create, update, delete]
+        before: {$ref: '#/components/schemas/ReviewValue'}
+        after: {$ref: '#/components/schemas/ReviewValue'}
+        redactedValueDigest: {$ref: '#/components/schemas/PlanDigest'}
+    NativeAction:
+      type: object
+      description: Redacted operation commitment for review.
+      required: [kind, resource, payloadDigest]
+      properties:
+        kind: {$ref: '#/components/schemas/Name'}
+        resource: {$ref: '#/components/schemas/ResourceId'}
+        payloadDigest: {$ref: '#/components/schemas/PlanDigest'}
+    PlanChange:
+      type: object
+      required: [device, resource, field, kind, risk, riskReason]
+      properties:
+        device: {$ref: '#/components/schemas/ResourceId'}
+        resource: {$ref: '#/components/schemas/ResourceId'}
+        field: {$ref: '#/components/schemas/ResourceField'}
+        kind:
+          type: string
+          enum: [create, update, delete]
+        before: {$ref: '#/components/schemas/ReviewValue'}
+        after: {$ref: '#/components/schemas/ReviewValue'}
+        redactedValueDigest: {$ref: '#/components/schemas/PlanDigest'}
+        dependsOn:
+          type: array
+          items: {$ref: '#/components/schemas/Field'}
+        risk:
+          type: string
+          enum: [low, medium, high]
+        riskReason:
+          type: string
+          minLength: 1
+        native:
+          type: array
+          items: {$ref: '#/components/schemas/NativeAction'}
+        applyCapability: {$ref: '#/components/schemas/CapabilityRequest'}
+    PlanBlocker:
+      type: object
+      required: [device, resource, field, code]
+      properties:
+        device: {$ref: '#/components/schemas/ResourceId'}
+        resource: {$ref: '#/components/schemas/ResourceId'}
+        field: {$ref: '#/components/schemas/ResourceField'}
+        code:
+          type: string
+          minLength: 1
+    RecoveryBinding:
+      type: object
+      required: [run, plan]
+      properties:
+        run: {$ref: '#/components/schemas/RecordId'}
+        plan: {$ref: '#/components/schemas/PlanDigest'}
+    PlanReview:
+      type: object
+      required:
+        - apiVersion
+        - binding
+        - createdAt
+        - expiresAt
+        - previewOnly
+        - changes
+        - blockers
+      properties:
+        apiVersion:
+          type: string
+          enum:
+            - netstate.io/plan/v1alpha1
+            - netstate.io/execution-plan/v1alpha1
+            - netstate.io/recovery-plan/v1alpha1
+        binding: {$ref: '#/components/schemas/PlanBinding'}
+        createdAt: {$ref: '#/components/schemas/Timestamp'}
+        expiresAt: {$ref: '#/components/schemas/Timestamp'}
+        previewOnly:
+          type: boolean
+        changes:
+          type: array
+          items: {$ref: '#/components/schemas/PlanChange'}
+        proposals:
+          type: array
+          items: {$ref: '#/components/schemas/PlanProposal'}
+        blockers:
+          type: array
+          items: {$ref: '#/components/schemas/PlanBlocker'}
+        recovery: {$ref: '#/components/schemas/RecoveryBinding'}
+    PlanView:
+      type: object
+      required: [apiVersion, id, expired, plan]
+      properties:
+        apiVersion:
+          type: string
+          const: netstate.io/plan-view/v1alpha1
+        id: {$ref: '#/components/schemas/PlanDigest'}
+        expired:
+          type: boolean
+        plan: {$ref: '#/components/schemas/PlanReview'}
+    ApprovalRequest:
+      type: object
+      additionalProperties: false
+      required: [planId]
+      properties:
+        planId: {$ref: '#/components/schemas/PlanDigest'}
+        allowHighRisk:
+          type: boolean
+          default: false
+    Approval:
+      type: object
+      required: [id, planId, actor, policyDigest, expiresAt, allowHighRisk]
+      properties:
+        id: {$ref: '#/components/schemas/OpaqueId'}
+        planId: {$ref: '#/components/schemas/PlanDigest'}
+        actor:
+          type: string
+          minLength: 1
+        policyDigest: {$ref: '#/components/schemas/PlanDigest'}
+        expiresAt: {$ref: '#/components/schemas/Timestamp'}
+        allowHighRisk:
+          type: boolean
+    ApplyRequest:
+      type: object
+      additionalProperties: false
+      required: [planId, approvalId]
+      properties:
+        planId: {$ref: '#/components/schemas/PlanDigest'}
+        approvalId: {$ref: '#/components/schemas/OpaqueId'}
+    OperationStatus:
+      type: string
+      enum: [pending, started, applied, not_applied, unknown, partial, skipped]
+    RunOperation:
+      type: object
+      required: [position, device, resource, intentDigest, status]
+      properties:
+        position:
+          type: integer
+          minimum: 0
+        device: {$ref: '#/components/schemas/ResourceId'}
+        resource: {$ref: '#/components/schemas/ResourceId'}
+        intentDigest: {$ref: '#/components/schemas/PlanDigest'}
+        status: {$ref: '#/components/schemas/OperationStatus'}
+        startedAt: {$ref: '#/components/schemas/Timestamp'}
+        resultAt: {$ref: '#/components/schemas/Timestamp'}
+        reconciled:
+          type: string
+          enum: [applied, not_applied]
+        reconciledAt: {$ref: '#/components/schemas/Timestamp'}
+        evidenceDigest: {$ref: '#/components/schemas/PlanDigest'}
+        readbackSnapshot: {$ref: '#/components/schemas/RecordId'}
+        readback:
+          type: string
+          enum: [applied, not_applied]
+    Run:
+      type: object
+      required: [id, planId, state, prepared, createdAt]
+      properties:
+        id: {$ref: '#/components/schemas/RecordId'}
+        planId: {$ref: '#/components/schemas/PlanDigest'}
+        state:
+          type: string
+          enum: [unfinished, interrupted, finished]
+        prepared:
+          type: boolean
+        createdAt: {$ref: '#/components/schemas/Timestamp'}
+        interruptedAt: {$ref: '#/components/schemas/Timestamp'}
+        finishedAt: {$ref: '#/components/schemas/Timestamp'}
+        recoveryOf: {$ref: '#/components/schemas/RecordId'}
+        recovery:
+          type: string
+          enum: [recovered, needs_intervention]
+        operations:
+          type: array
+          items: {$ref: '#/components/schemas/RunOperation'}
+    VerificationView:
+      type: object
+      required: [apiVersion, run, field, expected, status]
+      properties:
+        apiVersion:
+          type: string
+          const: netstate.io/verification/v1alpha1
+        run: {$ref: '#/components/schemas/RecordId'}
+        field: {$ref: '#/components/schemas/Field'}
+        expected: {$ref: '#/components/schemas/ReviewValue'}
+        observed: {$ref: '#/components/schemas/ReviewValue'}
+        status:
+          type: string
+          enum: [pass, fail, unknown]
+        snapshotId: {$ref: '#/components/schemas/RecordId'}
+        reason:
+          type: string
+          maxLength: 1024
+    ApplyView:
+      type: object
+      required: [apiVersion, workspace, run]
+      properties:
+        apiVersion:
+          type: string
+          const: netstate.io/apply/v1alpha1
+        workspace: {$ref: '#/components/schemas/Name'}
+        run: {$ref: '#/components/schemas/Run'}
+    ReconciliationView:
+      type: object
+      required: [apiVersion, workspace, run]
+      properties:
+        apiVersion:
+          type: string
+          const: netstate.io/reconciliation/v1alpha1
+        workspace: {$ref: '#/components/schemas/Name'}
+        run: {$ref: '#/components/schemas/Run'}
+        observed: {$ref: '#/components/schemas/ReviewValue'}
+        snapshotId: {$ref: '#/components/schemas/RecordId'}
+    CompilationResult:
+      type: object
+      required: [kind, output]
+      properties:
+        kind:
+          type: string
+          const: compilation
+        output: {$ref: '#/components/schemas/CompileReport'}
+    DiscoveryResult:
+      type: object
+      required: [kind, output]
+      properties:
+        kind:
+          type: string
+          const: discovery
+        output: {$ref: '#/components/schemas/DiscoveryReport'}
+    PlanResult:
+      type: object
+      required: [kind, output]
+      properties:
+        kind:
+          type: string
+          const: plan
+        output: {$ref: '#/components/schemas/PlanView'}
+    DriftCheckResult:
+      type: object
+      required: [kind, output]
+      properties:
+        kind:
+          type: string
+          const: drift_check
+        output: {$ref: '#/components/schemas/DriftView'}
+    ApplyResult:
+      type: object
+      required: [kind, output]
+      properties:
+        kind:
+          type: string
+          const: apply
+        output: {$ref: '#/components/schemas/ApplyView'}
+    VerificationResult:
+      type: object
+      required: [kind, output]
+      properties:
+        kind:
+          type: string
+          const: verification
+        output: {$ref: '#/components/schemas/VerificationView'}
+    RecoveryPlanResult:
+      type: object
+      required: [kind, output]
+      properties:
+        kind:
+          type: string
+          const: recovery_plan
+        output: {$ref: '#/components/schemas/PlanView'}
+    ReconciliationResult:
+      type: object
+      required: [kind, output]
+      properties:
+        kind:
+          type: string
+          const: reconciliation
+        output: {$ref: '#/components/schemas/ReconciliationView'}
+    JobResult:
+      oneOf:
+        - {$ref: '#/components/schemas/CompilationResult'}
+        - {$ref: '#/components/schemas/DiscoveryResult'}
+        - {$ref: '#/components/schemas/PlanResult'}
+        - {$ref: '#/components/schemas/DriftCheckResult'}
+        - {$ref: '#/components/schemas/ApplyResult'}
+        - {$ref: '#/components/schemas/VerificationResult'}
+        - {$ref: '#/components/schemas/RecoveryPlanResult'}
+        - {$ref: '#/components/schemas/ReconciliationResult'}
+    JobState:
+      type: string
+      enum:
+        - queued
+        - running
+        - cancel_requested
+        - canceled
+        - succeeded
+        - failed
+        - needs_intervention
+    Job:
+      type: object
+      description: The result kind matches the job kind. A successful job carries its result. Failed and
+        needs-intervention jobs carry a safe problem and may carry recorded partial results. A job that
+        has no result yet omits it.
+      required: [id, workspaceId, kind, state, createdAt, updatedAt]
+      properties:
+        id: {$ref: '#/components/schemas/OpaqueId'}
+        workspaceId: {$ref: '#/components/schemas/OpaqueId'}
+        kind:
+          type: string
+          enum:
+            - compilation
+            - discovery
+            - plan
+            - drift_check
+            - apply
+            - verification
+            - recovery_plan
+            - reconciliation
+        state: {$ref: '#/components/schemas/JobState'}
+        createdAt: {$ref: '#/components/schemas/Timestamp'}
+        updatedAt: {$ref: '#/components/schemas/Timestamp'}
+        revision: {$ref: '#/components/schemas/Revision'}
+        runId: {$ref: '#/components/schemas/RecordId'}
+        result: {$ref: '#/components/schemas/JobResult'}
+        problem: {$ref: '#/components/schemas/Problem'}
+      allOf:
+        - if:
+            properties:
+              state:
+                const: succeeded
+          then:
+            required: [result]
+        - if:
+            properties:
+              state:
+                enum: [failed, needs_intervention]
+          then:
+            required: [problem]
+    JobEvent:
+      type: object
+      required: [sequence, time, state]
+      properties:
+        sequence:
+          type: integer
+          format: int64
+          minimum: 1
+        time: {$ref: '#/components/schemas/Timestamp'}
+        state: {$ref: '#/components/schemas/JobState'}
+        message:
+          type: string
+          maxLength: 1024
+    AuditEvent:
+      type: object
+      required: [sequence, time, actor, action, outcome, correlationId]
+      properties:
+        sequence:
+          type: integer
+          format: int64
+          minimum: 1
+        time: {$ref: '#/components/schemas/Timestamp'}
+        actor:
+          type: string
+          minLength: 1
+        action:
+          type: string
+          minLength: 1
+        outcome:
+          type: string
+          enum: [allowed, denied, succeeded, failed, needs_intervention]
+        correlationId: {$ref: '#/components/schemas/OpaqueId'}
+        targets:
+          type: array
+          items: {$ref: '#/components/schemas/DeviceRef'}
+          maxItems: 32
+        planId: {$ref: '#/components/schemas/PlanDigest'}
+        jobId: {$ref: '#/components/schemas/OpaqueId'}
+        runId: {$ref: '#/components/schemas/RecordId'}
+    DriverPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Driver'}
+          maxItems: 100
+        nextCursor:
+          type: string
+          minLength: 1
+          maxLength: 512
+    WorkspacePage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Workspace'}
+          maxItems: 100
+        nextCursor:
+          type: string
+          minLength: 1
+          maxLength: 512
+    DevicePage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Device'}
+          maxItems: 100
+        nextCursor:
+          type: string
+          minLength: 1
+          maxLength: 512
+    RunPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Run'}
+          maxItems: 100
+        nextCursor:
+          type: string
+          minLength: 1
+          maxLength: 512
+    JobEventPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/JobEvent'}
+          maxItems: 100
+        nextCursor:
+          type: string
+          minLength: 1
+          maxLength: 512
+    AuditPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/AuditEvent'}
+          maxItems: 100
+        nextCursor:
+          type: string
+          minLength: 1
+          maxLength: 512
+    Problem:
+      type: object
+      description: RFC 9457 problem details. Use urn:netstate:problem:<code> as the stable type URI. Embedded
+        job problems use status to classify the job failure.
+      required: [type, title, status, code, correlationId]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+          minLength: 1
+          maxLength: 128
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        code:
+          type: string
+          enum:
+            - invalid_request
+            - unauthenticated
+            - forbidden
+            - approval_required
+            - not_found
+            - workspace_locked
+            - revision_conflict
+            - plan_stale
+            - approval_conflict
+            - job_conflict
+            - idempotency_conflict
+            - precondition_failed
+            - revision_mismatch
+            - request_too_large
+            - unsupported_media_type
+            - invalid_intent
+            - unsupported_feature
+            - revision_required
+            - rate_limited
+            - not_ready
+            - transport_unavailable
+            - internal_error
+            - apply_failed
+            - outcome_unknown
+            - verification_failed
+            - recovery_required
+            - job_timed_out
+        detail:
+          type: string
+          maxLength: 1024
+        correlationId: {$ref: '#/components/schemas/OpaqueId'}
+        diagnostics:
+          type: array
+          items: {$ref: '#/components/schemas/Diagnostic'}
+          maxItems: 100

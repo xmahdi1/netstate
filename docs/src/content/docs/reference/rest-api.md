@@ -1,0 +1,56 @@
+---
+title: REST API contract
+description: See the planned HTTP routes, job workflow, and error responses.
+---
+
+The [OpenAPI contract](https://github.com/xmahdi1/netstate/blob/main/api/openapi.yaml) defines the planned `/api/v1` interface. The server implementation is tracked in [#67–#71](https://github.com/xmahdi1/netstate/milestone/6). Use the [CLI](/reference/cli/) for the commands available today.
+
+## Submit a job
+
+These examples show requests for a configured server. Use the server-issued workspace ID and an API token with permission for that workspace. Read the current revision from `GET /workspaces/{workspaceId}`.
+
+```sh
+api=http://127.0.0.1:8080/api/v1
+workspace_id=6610337f-9f8c-46ea-beb0-f3da95a78632
+
+curl -i "$api/workspaces/$workspace_id/compilations" \
+  -H "Authorization: Bearer $NETSTATE_TOKEN" \
+  -H "Idempotency-Key: compile-router-a-1" \
+  --json '{"revision":"rev-1","targets":[{"name":"router-a"}]}'
+```
+
+Expect HTTP `202` and a `Location` header. Fetch that location with the same authorization header to get the job state and its result. If you lose the response, resend the same bytes with the same idempotency key. A different request with that key returns `409`.
+
+| Task | Route after `/api/v1/workspaces/{workspaceId}` |
+|---|---|
+| Save an intent revision | `PUT /intent` with the workspace ETag in `If-Match` |
+| Validate or compile | `POST /validations` or `POST /compilations` |
+| Read devices | `POST /discoveries` |
+| Adopt observed fields | `POST /adoptions/preview`, then `POST /adoptions` with the exact adoption ID |
+| Compare with intent | `POST /plans` with saved snapshot IDs |
+| Review and approve | `GET /plans/{planId}`, then `POST /plans/{planId}/approvals` |
+| Apply | `POST /plans/{planId}/applies` with `planId` and `approvalId` |
+| Verify or recover | `POST /runs/{runId}/verifications` or `POST /runs/{runId}/recovery-plans` |
+| Inspect or stop a job | `GET /jobs/{jobId}` or `POST /jobs/{jobId}/cancel` |
+| Read the audit trail | `GET /audit-events` |
+
+## Review a change
+
+Check the target, changes, and blockers in the saved plan. A preview has no write authority. Approval records the exact plan ID, and high-risk changes require explicit opt-in. Applying the plan needs a valid approval and a separate apply permission. NetState rechecks the approved state before dispatching.
+
+If a write may have run and its result is unknown, the job reports `needs_intervention`. Inspect the run and resolve its outcome before attempting another change. Canceling a job stops future dispatch at safe boundaries. Use a separately approved recovery plan when compensation is available.
+
+## Limits and errors
+
+Request bodies are limited to 1 MiB. A job accepts up to 32 targets or 64 saved snapshots. List calls use `limit` (default 25, maximum 100). Pass `nextCursor` as `cursor` to get the next page.
+
+Error responses include a stable `code` and a `correlationId` in the [Problem Details format](https://www.rfc-editor.org/rfc/rfc9457.html). The job status carries execution outcomes that occur after the server accepts a request.
+
+| HTTP status or job outcome | Meaning |
+|---|---|
+| `400` or `422` | Check request syntax or validation diagnostics. |
+| `401`, `403`, or `404` | Check the token, permissions, and workspace or resource ID. |
+| `409` | Inspect the conflict. A stale plan needs a new review. A locked workspace may have an interrupted run. |
+| `412` | Read the latest workspace revision and review your changes before retrying. |
+| `429` | Wait for the interval in `Retry-After`. |
+| Job `failed` or `needs_intervention` | Read the job's problem and any journaled run. |
