@@ -1,9 +1,9 @@
 ---
 title: NetState documentation
-description: Learn to validate network intent and preview configuration with NetState.
+description: Learn where to run NetState, how to describe your network, and how to review changes.
 template: splash
 hero:
-  tagline: Describe your network in YAML. Check the workspace and preview configuration for each device.
+  tagline: Start with one network change. Learn how to describe it, preview it, and compare it with real device state.
   actions:
     - text: Get started
       link: /getting-started/quickstart/
@@ -17,7 +17,7 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 
 <CardGrid>
   <LinkCard title="Getting started" href="/getting-started/quickstart/" description="Build the CLI and compile your first workspace." />
-  <LinkCard title="Concepts" href="/concepts/workspaces/" description="Understand workspaces, intent, drivers, and previews." />
-  <LinkCard title="Tasks" href="/tasks/write-ipv4-intent/" description="Write an IPv4 workspace and try the bundled labs." />
-  <LinkCard title="Reference" href="/reference/cli/" description="Look up CLI flags, YAML fields, and supported platforms." />
+  <LinkCard title="Manage your first network" href="/getting-started/network-workflow/" description="Pick a management computer, enroll a device, and review one change." />
+  <LinkCard title="Linux and FRRouting" href="/platforms/linux-frr/" description="Preview interface and route configuration, then discover a lab device." />
+  <LinkCard title="Nokia SR Linux" href="/platforms/nokia-srlinux/" description="Preview routed ports and static routes, and see how the lab adapter connects." />
 </CardGrid>

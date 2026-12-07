@@ -14,7 +14,11 @@ bin/netstate compile -f labs/mixed/intent/netstate.yaml
 
 Validation prints `Workspace is valid.` Compilation prints a preview for each of the two lab routers. You can run both commands without a lab or device credentials.
 
-[Quickstart](docs/src/content/docs/getting-started/quickstart.md) · [Command reference](docs/src/content/docs/reference/cli.md) · [Browse the docs locally](docs/README.md)
+[Quickstart](docs/src/content/docs/getting-started/quickstart.md) · [First network workflow](docs/src/content/docs/getting-started/network-workflow.md) · [Command reference](docs/src/content/docs/reference/cli.md)
+
+Choose the guide for your device to see supported commands, connection requirements, and an example. [Linux and FRRouting](docs/src/content/docs/platforms/linux-frr.md) · [Nokia SR Linux](docs/src/content/docs/platforms/nokia-srlinux.md)
+
+[Browse the docs locally](docs/README.md)
 
 ## Contribute
 
