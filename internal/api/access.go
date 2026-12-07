@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+
+	"github.com/xmahdi1/netstate/internal/compiler"
 )
 
 type requestKey struct{}
@@ -73,18 +75,23 @@ func (a *Authorizer) protect(next http.Handler, allowed func(Principal, *http.Re
 }
 
 type problem struct {
-	Type          string `json:"type"`
-	Title         string `json:"title"`
-	Status        int    `json:"status"`
-	Code          string `json:"code"`
-	CorrelationID string `json:"correlationId"`
+	Type          string                `json:"type"`
+	Title         string                `json:"title"`
+	Status        int                   `json:"status"`
+	Code          string                `json:"code"`
+	CorrelationID string                `json:"correlationId"`
+	Diagnostics   []compiler.Diagnostic `json:"diagnostics,omitempty"`
 }
 
 func writeProblem(w http.ResponseWriter, correlation string, status int, code string) {
+	writeProblemDetails(w, correlation, status, code, nil)
+}
+
+func writeProblemDetails(w http.ResponseWriter, correlation string, status int, code string, diagnostics []compiler.Diagnostic) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(problem{Type: "urn:netstate:problem:" + code, Title: http.StatusText(status),
-		Status: status, Code: code, CorrelationID: correlation})
+		Status: status, Code: code, CorrelationID: correlation, Diagnostics: diagnostics})
 }
 
 func newCorrelationID() string {

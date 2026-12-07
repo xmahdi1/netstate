@@ -194,6 +194,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/InvalidIntent'}
         '429': {$ref: '#/components/responses/RateLimited'}
         default: {$ref: '#/components/responses/UnexpectedError'}
   /workspaces/{workspaceId}/intent:

@@ -8,6 +8,7 @@ import (
 	"github.com/xmahdi1/netstate/internal/driver"
 	"github.com/xmahdi1/netstate/internal/drivers/linuxfrr"
 	"github.com/xmahdi1/netstate/internal/drivers/srlinux"
+	"github.com/xmahdi1/netstate/internal/intent"
 )
 
 // Service implements application operations independently of CLI output.
@@ -44,12 +45,43 @@ type ValidationReport struct {
 }
 
 func (s Service) Validate(ctx context.Context, manifest string) (ValidationReport, error) {
+	_, report, err := s.InspectWorkspace(ctx, manifest)
+	return report, err
+}
+
+// InspectWorkspace returns the same validation outcome as Validate and the
+// canonical workspace when valid.
+func (s Service) InspectWorkspace(ctx context.Context, manifest string) (intent.CanonicalWorkspace, ValidationReport, error) {
 	registry, err := builtInDrivers()
 	if err != nil {
-		return ValidationReport{}, err
+		return intent.CanonicalWorkspace{}, ValidationReport{}, err
 	}
-	diagnostics := compiler.Validate(ctx, registry, manifest)
-	return ValidationReport{APIVersion: ValidationVersion, Valid: len(diagnostics) == 0, Diagnostics: diagnostics}, nil
+	workspace, diagnostics := compiler.InspectWorkspace(ctx, registry, manifest)
+	return workspace, ValidationReport{APIVersion: ValidationVersion, Valid: len(diagnostics) == 0, Diagnostics: diagnostics}, nil
+}
+
+type DriverProfile struct {
+	ID           intent.DriverRef    `json:"id"`
+	Capabilities []driver.Capability `json:"capabilities"`
+}
+
+func (s Service) DriverProfiles() ([]DriverProfile, error) {
+	registry, err := builtInDrivers()
+	if err != nil {
+		return nil, err
+	}
+	ids := registry.IDs()
+	profiles := make([]DriverProfile, 0, len(ids))
+	for _, id := range ids {
+		implementation, err := registry.Lookup(id)
+		if err != nil {
+			return nil, err
+		}
+		profiles = append(profiles, DriverProfile{
+			ID: id, Capabilities: append([]driver.Capability{}, implementation.Capabilities().Entries...),
+		})
+	}
+	return profiles, nil
 }
 
 func builtInDrivers() (driver.Registry, error) {
