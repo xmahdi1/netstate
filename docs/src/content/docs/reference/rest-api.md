@@ -5,6 +5,8 @@ description: See the planned HTTP routes, job workflow, and error responses.
 
 The [OpenAPI contract](https://github.com/xmahdi1/netstate/blob/main/api/openapi.yaml) defines the planned `/api/v1` interface. The server implementation is tracked in [#67–#71](https://github.com/xmahdi1/netstate/milestone/6). Use the [CLI](/reference/cli/) for the commands available today.
 
+The listener defaults to `127.0.0.1:8080`. Use an IP address and port for the bind address. A non-loopback listener requires a TLS certificate and private key.
+
 ## Choose workspace permissions
 
 The server authenticates the bearer token and checks its roles in the requested workspace. Give a caller only the roles needed there. Workspace creation and service status use separate server-level permissions.
@@ -39,7 +41,7 @@ Expect HTTP `202` and a `Location` header. Fetch that location with the same aut
 |---|---|
 | Save an intent revision | `PUT /intent` with the workspace ETag in `If-Match` |
 | Validate or compile | `POST /validations` or `POST /compilations` |
-| Read devices | `POST /discoveries` |
+| Read devices | `POST /discoveries` with enrolled device names |
 | Adopt observed fields | `POST /adoptions/preview`, then `POST /adoptions` with the exact adoption ID |
 | Compare with intent | `POST /plans` with saved snapshot IDs |
 | Review and approve | `GET /plans/{planId}`, then `POST /plans/{planId}/approvals` |
@@ -58,7 +60,9 @@ If a write may have run and its result is unknown, the job reports `needs_interv
 
 Request bodies are limited to 1 MiB. A job accepts up to 32 targets or 64 saved snapshots. List calls use `limit` (default 25, maximum 100). Pass `nextCursor` as `cursor` to get the next page.
 
-Error responses include a stable `code` and a `correlationId` in the [Problem Details format](https://www.rfc-editor.org/rfc/rfc9457.html). The job status carries execution outcomes that occur after the server accepts a request.
+The server allows 60 authorized requests per minute per actor and up to 32 active HTTP requests. Device connections use the workspace's server-side enrollment and address allowlist. Keep device addresses and credentials in that enrollment.
+
+Routed API errors include a stable `code` and a `correlationId` in the [Problem Details format](https://www.rfc-editor.org/rfc/rfc9457.html). The listener can reject malformed HTTP before routing. The job status carries execution outcomes that occur after the server accepts a request.
 
 | HTTP status or job outcome | Meaning |
 |---|---|
