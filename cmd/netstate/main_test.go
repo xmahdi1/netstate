@@ -9,7 +9,7 @@ import (
 )
 
 func TestRun(t *testing.T) {
-	const expectedHelp = "Usage: netstate <init|validate|compile|generate|schema|discover|plan|show|drift|history|version> [options]\n"
+	const expectedHelp = "Usage: netstate <init|validate|compile|generate|schema|discover|adopt|plan|show|drift|history|version> [options]\n"
 	tests := []struct {
 		name       string
 		args       []string

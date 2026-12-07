@@ -47,16 +47,21 @@ type Store struct {
 // Open creates or opens a state directory under a trusted local parent. The
 // directory is dedicated to one workspace and must not be moved while open.
 func Open(ctx context.Context, path string, workspace intent.Name) (*Store, error) {
-	return openStore(ctx, path, workspace, false)
+	return openStore(ctx, path, workspace, false, true)
+}
+
+// OpenExisting opens workspace state for updates without creating a directory or database.
+func OpenExisting(ctx context.Context, path string, workspace intent.Name) (*Store, error) {
+	return openStore(ctx, path, workspace, false, false)
 }
 
 // OpenReadOnly inspects an existing workspace. It never creates a database or
 // runs a schema migration. It takes the directory lock to coordinate with writers.
 func OpenReadOnly(ctx context.Context, path string, workspace intent.Name) (*Store, error) {
-	return openStore(ctx, path, workspace, true)
+	return openStore(ctx, path, workspace, true, false)
 }
 
-func openStore(ctx context.Context, path string, workspace intent.Name, readOnly bool) (*Store, error) {
+func openStore(ctx context.Context, path string, workspace intent.Name, readOnly, create bool) (*Store, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -67,11 +72,11 @@ func openStore(ctx context.Context, path string, workspace intent.Name, readOnly
 	if err != nil {
 		return nil, err
 	}
-	directory, err := lockDirectory(path, !readOnly)
+	directory, err := lockDirectory(path, create)
 	if err != nil {
 		return nil, fmt.Errorf("open workspace state directory: %w", err)
 	}
-	db, err := openDatabase(ctx, directory, workspace, readOnly)
+	db, err := openDatabase(ctx, directory, workspace, readOnly, create)
 	if err != nil {
 		directory.Close()
 		return nil, fmt.Errorf("open workspace state: %w", classify(err))
@@ -79,13 +84,13 @@ func openStore(ctx context.Context, path string, workspace intent.Name, readOnly
 	return &Store{directory: directory, db: db, workspace: workspace, readOnly: readOnly}, nil
 }
 
-func openDatabase(ctx context.Context, directory *os.File, workspace intent.Name, readOnly bool) (*sql.DB, error) {
+func openDatabase(ctx context.Context, directory *os.File, workspace intent.Name, readOnly, create bool) (*sql.DB, error) {
 	exists, err := checkDatabaseFiles(directory)
 	if err != nil {
 		return nil, err
 	}
 	if !exists {
-		if readOnly {
+		if !create {
 			return nil, ErrNotFound
 		}
 		if err := initialize(ctx, directory, workspace); err != nil {

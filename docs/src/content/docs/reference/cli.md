@@ -13,6 +13,7 @@ The examples use the `netstate` executable. If you built it in the repository as
 | `netstate generate` | Same as `compile`, with the same options. |
 | `netstate schema` | Print the JSON Schema for one intent document. |
 | `netstate discover --target NAME --enrollment FILE --state-dir DIR --key-file FILE` | Read a local Linux lab target and save an encrypted snapshot. |
+| `netstate adopt --snapshot ID --state-dir DIR --key-file FILE` | Preview ownership for fields listed in `management.adopt`. Pass `--approve ID` to record it. |
 | `netstate plan --snapshot ID --state-dir DIR --key-file FILE` | Compare saved observations with intent. Use `--out FILE` to save a preview. |
 | `netstate drift --snapshot ID --state-dir DIR --key-file FILE` | Compare saved observations with ownership and desired state. |
 | `netstate show --id ID FILE` | Verify and display a saved plan. |
@@ -24,7 +25,7 @@ The examples use the `netstate` executable. If you built it in the repository as
 
 | Option | Commands | Default |
 |---|---|---|
-| `-f FILE` | `validate`, `compile`, `generate`, `discover`, `plan`, `drift` | `netstate.yaml` |
+| `-f FILE` | `validate`, `compile`, `generate`, `discover`, `adopt`, `plan`, `drift` | `netstate.yaml` |
 | `--out DIR` | `compile`, `generate` | Print to standard output only. |
 | `--out FILE` | `plan` | Print the preview without saving a file. |
 | `--max-age DURATION` | `plan`, `drift` | `15m` |

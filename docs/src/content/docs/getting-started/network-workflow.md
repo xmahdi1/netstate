@@ -104,10 +104,11 @@ router-a Interface/transit.mtu unmanaged
 
 The workspace describes what you want. Discovery shows what's there. The MTU stays unmanaged because this workspace has no ownership claim for that field.
 
-Run `echo "$lab"` to find your saved snapshot and plan. Then type `exit` to remove the test namespace and link.
+Run `echo "$lab"` to find your saved snapshot and plan. Keep the shell open if you plan to adopt the MTU. When you're done, type `exit` to remove the test namespace and link.
 
 ## What to try next
 
+- Continue from the lab shell to claim the MTU and see how drift changes. [Adopt a field](/tasks/adopt-an-interface/)
 - Explore another Linux interface or route example. [Linux and FRRouting](/platforms/linux-frr/)
 - Preview a routed port and static route for Nokia. [Nokia SR Linux](/platforms/nokia-srlinux/)
 - Look up commands and flags. [CLI reference](/reference/cli/)

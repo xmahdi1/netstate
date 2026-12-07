@@ -14,7 +14,7 @@ export default defineConfig({
         { label: 'Getting started', items: ['getting-started/quickstart', 'getting-started/network-workflow'] },
         { label: 'Platforms', items: ['platforms/linux-frr', 'platforms/nokia-srlinux'] },
         { label: 'Concepts', items: ['concepts/workspaces'] },
-        { label: 'Tasks', items: ['tasks/write-ipv4-intent', 'tasks/preview-mixed-network', 'tasks/run-linux-lab', 'tasks/discover-linux-lab', 'tasks/plan-and-drift'] },
+        { label: 'Tasks', items: ['tasks/write-ipv4-intent', 'tasks/preview-mixed-network', 'tasks/run-linux-lab', 'tasks/discover-linux-lab', 'tasks/adopt-an-interface', 'tasks/plan-and-drift'] },
         { label: 'Reference', items: ['reference/cli', 'reference/workspace', 'reference/platforms'] },
       ],
     }),
