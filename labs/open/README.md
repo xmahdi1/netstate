@@ -59,6 +59,20 @@ rmdir "$lab_dir"
 
 The test creates, changes, and removes one IPv4 route. It checks the running configuration and kernel route after each change. The script also verifies the existing client and operator paths.
 
+## Test bounded route pruning
+
+~~~sh
+lab_dir=$(mktemp -d)
+go test -c -o "$lab_dir/open.test" ./labs/open
+sudo ./labs/open/run.sh prune "$lab_dir/open.test"
+rm "$lab_dir/open.test"
+rmdir "$lab_dir"
+~~~
+
+The test enrolls one IPv4 prefix in the lab router's default routing table. It refuses to delete the route when observations are incomplete, ownership is missing, or a dependent route is present. After approval, it checks that exactly one route is gone and that forwarding to the other LAN still works.
+
+This capability is registered inside the test. See the [recorded run](testdata/bounded-route-prune.md).
+
 ## Test network assertions
 
 ~~~sh
