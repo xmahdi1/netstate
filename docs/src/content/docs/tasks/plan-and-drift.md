@@ -44,7 +44,9 @@ The default observation age limit is 15 minutes. Use `--max-age` to set the limi
 
 ## If a write is interrupted
 
-The public CLI currently ends at plan review. In the execution service, an interrupted write leaves the workspace locked. Check the original plan and the journal entry for the affected interface. Confirm that the device has finished or canceled the request, then read the same interface again.
+An interrupted write leaves the workspace locked. Use `history` to find the original plan and the journal entry for the affected interface. [Example commands](/reference/cli/#inspect-an-execution-run)
+
+Confirm that the device has finished or canceled the request, then read the same interface again.
 
 For example, an interrupted change from MTU `1400` to `1450` has these possible readbacks.
 

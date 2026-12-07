@@ -17,6 +17,7 @@ The examples use the `netstate` executable. If you built it in the repository as
 | `netstate drift --snapshot ID --state-dir DIR --key-file FILE` | Compare saved observations with ownership and desired state. |
 | `netstate show --id ID FILE` | Verify and display a saved plan. |
 | `netstate show --snapshot ID` | Read a saved observation from existing workspace state. |
+| `netstate history --state-dir DIR --workspace NAME` | List recent execution runs. Add `--run ID` to inspect one run's journal. |
 | `netstate version` | Print the build version. `--version` also works. |
 
 ## Options
@@ -27,6 +28,7 @@ The examples use the `netstate` executable. If you built it in the repository as
 | `--out DIR` | `compile`, `generate` | Print to standard output only. |
 | `--out FILE` | `plan` | Print the preview without saving a file. |
 | `--max-age DURATION` | `plan`, `drift` | `15m` |
+| `--limit N` | `history` | `20` runs per page, up to `100` |
 | `--format human\|json` | All commands above except `schema` and `version` | `human` |
 
 Put flags before positional arguments, for example `netstate init --format json example`. Run `netstate compile --help` for command help.
@@ -66,6 +68,27 @@ See [Discover a Linux lab interface](/tasks/discover-linux-lab/) to create a sna
 
 See [Review a plan and drift](/tasks/plan-and-drift/) for examples of `plan`, `show`, and `drift` together. Repeat `--snapshot` for multiple snapshots with different fields.
 
+## Inspect an execution run
+
+Use the state directory and workspace from your execution. History only reads the journal and needs no snapshot key.
+
+```sh
+netstate history --state-dir ./state --workspace lab
+netstate history --state-dir ./state --workspace lab --run 2
+netstate history --state-dir ./state --workspace lab --run 2 --format json
+```
+
+Replace `2` with a run ID from the first command. An interrupted operation and its later readback can appear together.
+
+```text
+  0  edge  Interface/uplink  unknown
+     Readback applied (snapshot 4)
+```
+
+A `finished` run has released the workspace lock. Check its operation and recovery outcomes before deciding whether to make another change.
+
+To see older runs, pass the suggested `--before` ID, or use `nextBefore` from the JSON report. History lists newer IDs first. A workspace with no execution runs prints `No runs found.`
+
 ## Exit codes
 
 | Code | Meaning |
@@ -73,4 +96,4 @@ See [Review a plan and drift](/tasks/plan-and-drift/) for examples of `plan`, `s
 | `0` | Success. |
 | `1` | File operation failed, an internal error occurred, or the command was canceled. |
 | `2` | Invalid arguments, invalid workspace, or an unsupported command or rendering capability. |
-| `3` | Output exists, a plan is blocked, expired, or changed, a snapshot is missing or stale, or discovery found a mismatched identity or release. |
+| `3` | Output exists, a plan is blocked, expired, or changed, a snapshot is missing or stale, discovery found a mismatch, or execution history is unavailable for the selected state or run. |
