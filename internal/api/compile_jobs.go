@@ -42,8 +42,9 @@ func (routes *jobRoutes) compile(w http.ResponseWriter, r *http.Request, workspa
 		writeProblem(w, CorrelationID(r.Context()), http.StatusBadRequest, "invalid_request")
 		return
 	}
-	routes.submit(w, r, workspace, state.JobCompilation, request.Revision, digest,
-		compileJobPayload{IntentDigest: workspace.digest, Targets: targets})
+	routes.submit(w, r, workspace, state.JobCompilation, request.Revision, digest, func() (any, error) {
+		return compileJobPayload{IntentDigest: workspace.digest, Targets: targets}, nil
+	})
 }
 
 func compileTargets(raw json.RawMessage) ([]DeviceRef, bool) {

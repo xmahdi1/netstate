@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added REST plan previews from saved observations and immutable plan lookup.
 - Added REST submission and results for offline compilation jobs.
 - Added bounded REST job workers with cancellation and restart recovery.
 - Added durable REST job storage with workspace-scoped reads and idempotent submission records.

@@ -3,7 +3,7 @@ title: REST API contract
 description: See the planned HTTP routes, job workflow, and error responses.
 ---
 
-The [OpenAPI contract](https://github.com/xmahdi1/netstate/blob/main/api/openapi.yaml) defines the `/api/v1` interface. The server has routes for status, driver profiles, workspace inventory, and validation. Starting a server from the [CLI](/reference/cli/) is tracked in [#71](https://github.com/xmahdi1/netstate/issues/71).
+The [OpenAPI contract](https://github.com/xmahdi1/netstate/blob/main/api/openapi.yaml) defines the `/api/v1` interface. The server has routes for status, driver profiles, workspace inventory, validation, compilation, and plan previews. Starting a server from the [CLI](/reference/cli/) is tracked in [#71](https://github.com/xmahdi1/netstate/issues/71).
 
 The listener defaults to `127.0.0.1:8080`. Use an IP address and port for the bind address. A non-loopback listener requires a TLS certificate and private key.
 
@@ -78,6 +78,24 @@ In a successful response, `result.output.previews` contains the vendor configura
 | Read the audit trail | `GET /audit-events` |
 
 ## Review a change
+
+Submit a preview using snapshot IDs saved by discovery. Replace `1` with an ID from your workspace.
+
+```sh
+curl -i "$api/workspaces/$workspace_id/plans" \
+  -H "Authorization: Bearer $NETSTATE_TOKEN" \
+  -H "Idempotency-Key: review-transit-1" \
+  --json '{"revision":"rev-1","snapshotIds":[1],"mode":"preview"}'
+```
+
+Follow `Location` to see the job result. Copy `result.output.id` and fetch the saved preview.
+
+```sh
+curl -sS "$api/workspaces/$workspace_id/plans/$plan_id" \
+  -H "Authorization: Bearer $NETSTATE_TOKEN"
+```
+
+This route currently supports preview mode. The server needs access to the workspace's saved observation state and its key file.
 
 Check the target, changes, and blockers in the saved plan. A preview has no write authority. Approval records the exact plan ID, and high-risk changes require explicit opt-in. Applying the plan needs a valid approval and a separate apply permission. NetState rechecks the approved state before dispatching.
 

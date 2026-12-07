@@ -19,6 +19,7 @@ type jobRoutes struct {
 	*readRoutes
 	store      *state.JobStore
 	authorizer *Authorizer
+	plans      map[string]PlanWorkspace
 }
 
 var idempotencyKeyPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
@@ -53,7 +54,7 @@ func decodeJobRequest(w http.ResponseWriter, r *http.Request, request any) ([32]
 }
 
 func (routes *jobRoutes) submit(w http.ResponseWriter, r *http.Request, workspace workspaceView,
-	kind state.JobKind, revision string, digest [32]byte, payload any) {
+	kind state.JobKind, revision string, digest [32]byte, prepare func() (any, error)) {
 	correlation := CorrelationID(r.Context())
 	keys := r.Header.Values("Idempotency-Key")
 	if len(keys) != 1 || !idempotencyKeyPattern.MatchString(keys[0]) || !revisionPattern.MatchString(revision) {
@@ -80,6 +81,11 @@ func (routes *jobRoutes) submit(w http.ResponseWriter, r *http.Request, workspac
 		writeProblemDetails(w, correlation, http.StatusUnprocessableEntity, "invalid_intent", workspace.validation.Diagnostics)
 		return
 	}
+	payload, err := prepare()
+	if err != nil {
+		writeJobError(w, r, err)
+		return
+	}
 	request.Payload, err = json.Marshal(payload)
 	if err == nil {
 		job, err = routes.store.Enqueue(r.Context(), request)
@@ -101,15 +107,24 @@ func (routes *jobRoutes) activeActorAllows(work state.JobWork, permission Permis
 }
 
 func (routes *jobRoutes) runJob(ctx context.Context, work state.JobWork) (state.JobOutcome, error) {
-	if work.Kind != state.JobCompilation {
+	var permission Permission
+	switch work.Kind {
+	case state.JobCompilation:
+		permission = WorkspaceRead
+	case state.JobPlan:
+		permission = PlanCreate
+	default:
 		return state.JobOutcome{State: state.JobFailed, ProblemCode: "internal_error"}, nil
 	}
-	if !routes.activeActorAllows(work, WorkspaceRead) {
+	if !routes.activeActorAllows(work, permission) {
 		return state.JobOutcome{State: state.JobFailed, ProblemCode: "forbidden"}, nil
 	}
 	workspace, ok := routes.workspaces[work.WorkspaceID]
 	if !ok {
 		return state.JobOutcome{State: state.JobFailed, ProblemCode: "not_found"}, nil
+	}
+	if work.Kind == state.JobPlan {
+		return routes.runPlan(ctx, work, workspace)
 	}
 	return compileJob(ctx, work, workspace)
 }
@@ -220,7 +235,7 @@ func writeJobError(w http.ResponseWriter, r *http.Request, err error) {
 		writeProblem(w, correlation, http.StatusConflict, "idempotency_conflict")
 	case errors.Is(err, state.ErrNotFound):
 		writeProblem(w, correlation, http.StatusNotFound, "not_found")
-	case errors.Is(err, state.ErrBusy):
+	case errors.Is(err, state.ErrBusy), errors.Is(err, ErrInvalidServerConfig):
 		writeProblem(w, correlation, http.StatusServiceUnavailable, "not_ready")
 	default:
 		writeProblem(w, correlation, http.StatusInternalServerError, "internal_error")
