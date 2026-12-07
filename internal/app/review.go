@@ -35,26 +35,7 @@ type SnapshotView struct {
 }
 
 func (s Service) ShowPlan(ctx context.Context, path string, id planner.PlanDigest, now time.Time) (PlanView, error) {
-	if err := ctx.Err(); err != nil {
-		return PlanView{}, err
-	}
-	info, err := os.Lstat(path)
-	if err != nil {
-		return PlanView{}, err
-	}
-	if !info.Mode().IsRegular() {
-		return PlanView{}, errors.New("select a regular plan file")
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return PlanView{}, err
-	}
-	defer file.Close()
-	opened, err := file.Stat()
-	if err != nil || !os.SameFile(info, opened) {
-		return PlanView{}, errors.New("plan file changed before it could be read")
-	}
-	artifact, err := planner.ReadPlanArtifact(file, id)
+	artifact, err := readPlanFile(ctx, path, id)
 	if err != nil {
 		return PlanView{}, err
 	}
@@ -63,6 +44,29 @@ func (s Service) ShowPlan(ctx context.Context, path string, id planner.PlanDiges
 		return PlanView{}, err
 	}
 	return PlanView{APIVersion: planViewVersion, ID: id, Expired: !now.Before(review.ExpiresAt), Plan: review}, nil
+}
+
+func readPlanFile(ctx context.Context, path string, id planner.PlanDigest) (planner.PlanArtifact, error) {
+	if err := ctx.Err(); err != nil {
+		return planner.PlanArtifact{}, err
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return planner.PlanArtifact{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return planner.PlanArtifact{}, errors.New("select a regular plan file")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return planner.PlanArtifact{}, err
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return planner.PlanArtifact{}, errors.New("plan file changed before it could be read")
+	}
+	return planner.ReadPlanArtifact(file, id)
 }
 
 func (s Service) ShowSnapshot(ctx context.Context, directory string, workspace intent.Name, id int64, keys state.SnapshotKeyProvider) (SnapshotView, error) {

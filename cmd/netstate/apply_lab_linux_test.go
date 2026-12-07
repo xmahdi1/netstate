@@ -164,10 +164,46 @@ spec:
 		t.Fatalf("apply result %s, error %v", result, err)
 	}
 	assertMTU(1450)
+	verify := func(want int, planPath string) app.LabVerificationView {
+		t.Helper()
+		var report app.LabVerificationView
+		output := call(want, "verify", "--run", fmt.Sprint(applied.Run.ID), "--plan", planPath, "--enrollment", enrollment, "--format", "json")
+		if output != "" {
+			if err := json.Unmarshal([]byte(output), &report); err != nil {
+				t.Fatalf("verification result %q: %v", output, err)
+			}
+		}
+		return report
+	}
+	if wrong := verify(exitConflict, previewFile); wrong.Status != "" {
+		t.Fatalf("verification accepted an unrelated plan: %+v", wrong)
+	}
+	if passed := verify(exitSuccess, planFile); passed.Status != "pass" || passed.SnapshotID != 2 || string(passed.Observed) != "1450" {
+		t.Fatalf("expected confirmed readback: %+v", passed)
+	}
+	ip("link", "set", "transit", "mtu", "1440")
+	if failed := verify(exitApplyUnknown, planFile); failed.Status != "fail" || failed.SnapshotID != 3 || string(failed.Observed) != "1440" {
+		t.Fatalf("expected the different MTU to fail verification: %+v", failed)
+	}
+	drift := call(exitSuccess, "drift", "--snapshot", "3")
+	if !strings.Contains(drift, "Interface/transit.mtu external_drift") {
+		t.Fatalf("failed verification replaced the baseline: %s", drift)
+	}
+	ip("link", "set", "transit", "mtu", "1450")
+	ip("link", "add", "unrelated", "type", "dummy")
+	if unknown := verify(exitApplyUnknown, planFile); unknown.Status != "unknown" || unknown.SnapshotID != 0 {
+		t.Fatalf("changed isolation was treated as verified: %+v", unknown)
+	}
+	ip("link", "del", "unrelated")
 	call(exitSuccess, "discover", "--target", "edge", "--enrollment", enrollment)
-	replan := call(exitSuccess, "plan", "--for-apply", "--enrollment", enrollment, "--snapshot", "2", "--out", filepath.Join(root, "replan.json"))
+	replan := call(exitSuccess, "plan", "--for-apply", "--enrollment", enrollment, "--snapshot", "4", "--out", filepath.Join(root, "replan.json"))
 	if !strings.Contains(replan, "No changes.") {
 		t.Fatalf("replan did not converge: %s", replan)
+	}
+	replaceAdoptionText(t, filepath.Join(root, "network.yaml"), "mtu: 1450", "mtu: 1460")
+	followup := call(exitSuccess, "plan", "--for-apply", "--enrollment", enrollment, "--snapshot", "4", "--out", filepath.Join(root, "followup.json"))
+	if !strings.Contains(followup, "Before 1450\n  After 1460") {
+		t.Fatalf("the confirmed value did not become the next baseline: %s", followup)
 	}
 }
 

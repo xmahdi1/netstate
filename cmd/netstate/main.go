@@ -13,7 +13,7 @@ import (
 
 const (
 	version = "0.0.0-dev"
-	usage   = "Usage: netstate <init|validate|compile|generate|schema|discover|adopt|plan|show|apply|drift|history|version> [options]\n"
+	usage   = "Usage: netstate <init|validate|compile|generate|schema|discover|adopt|plan|show|apply|verify|drift|history|version> [options]\n"
 
 	exitSuccess  = 0
 	exitFailure  = 1
@@ -63,6 +63,8 @@ func run(ctx context.Context, service app.Service, args []string, stdout, stderr
 		return historyCommand(ctx, service, args[1:], stdout, stderr)
 	case "apply":
 		return applyCommand(ctx, service, args[1:], stdout, stderr)
+	case "verify":
+		return verifyCommand(ctx, service, args[1:], stdout, stderr)
 	case "serve":
 		fmt.Fprintf(stderr, "netstate: command %q is not implemented\n", args[0])
 		return exitUsage

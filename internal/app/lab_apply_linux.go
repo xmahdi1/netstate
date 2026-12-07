@@ -161,8 +161,7 @@ func (t *labApplyTarget) buildPlan(ctx context.Context, loaded *planningState, i
 		return planner.PlanArtifact{}, planner.PlanInputs{}, nil, err
 	}
 	// The isolation proof and local actor are part of the reviewed policy.
-	policy := fmt.Sprintf("netstate/lab-mtu/v1\x00%x\x00%s\x00%s\x00%d\x00%d", inputs.PolicyDigest, t.actor, t.fingerprint, t.link[0], t.link[1])
-	inputs.PolicyDigest = sha256.Sum256([]byte(policy))
+	inputs.PolicyDigest = t.policyDigest(inputs.PolicyDigest)
 	diff, err := planner.DiffScoped(ctx, loaded.store, loaded.snapshotKey, planner.DiffRequest{Desired: loaded.desired, SnapshotIDs: ids})
 	if err != nil {
 		return planner.PlanArtifact{}, planner.PlanInputs{}, nil, err
@@ -188,6 +187,11 @@ func (t *labApplyTarget) buildPlan(ctx context.Context, loaded *planningState, i
 	request.Native = native
 	artifact, err := planner.NewExecutionArtifact(key, request, map[planner.Field]driver.CapabilityRequest{t.field: t.writer.Target().Capability})
 	return artifact, inputs, native, err
+}
+
+func (t *labApplyTarget) policyDigest(ownership planner.PlanDigest) planner.PlanDigest {
+	policy := fmt.Sprintf("netstate/lab-mtu/v1\x00%x\x00%s\x00%s\x00%d\x00%d", ownership, t.actor, t.fingerprint, t.link[0], t.link[1])
+	return sha256.Sum256([]byte(policy))
 }
 
 func (s Service) PlanLab(ctx context.Context, req LabPlanRequest, path string, now time.Time) (PlanView, error) {
