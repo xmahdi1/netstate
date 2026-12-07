@@ -78,6 +78,8 @@ If a write may have run and its result is unknown, the job reports `needs_interv
 
 Request bodies are limited to 1 MiB. A job accepts up to 32 targets or 64 saved snapshots. List calls use `limit` (default 25, maximum 100). Pass `nextCursor` as `cursor` to get the next page.
 
+The server queue holds up to 128 waiting jobs. An identical submission can still retrieve its existing job when the queue is full.
+
 The server allows 60 authorized requests per minute per actor and up to 32 active HTTP requests. Device connections use the workspace's server-side enrollment and address allowlist. Keep device addresses and credentials in that enrollment.
 
 Routed API errors include a stable `code` and a `correlationId` in the [Problem Details format](https://www.rfc-editor.org/rfc/rfc9457.html). The listener can reject malformed HTTP before routing. The job status carries execution outcomes that occur after the server accepts a request.

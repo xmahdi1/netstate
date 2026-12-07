@@ -65,7 +65,26 @@ func openStore(ctx context.Context, path string, workspace intent.Name, readOnly
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if path == "" || !workspace.Valid() {
+	if !workspace.Valid() {
+		return nil, ErrInvalidRecord
+	}
+	store, err := openLockedDatabase(ctx, path, readOnly, create, func(ctx context.Context, db *sql.DB, fresh bool) error {
+		return prepareSchema(ctx, db, workspace, fresh, readOnly)
+	})
+	if err != nil {
+		return nil, err
+	}
+	store.workspace = workspace
+	return store, nil
+}
+
+type prepareDatabase func(context.Context, *sql.DB, bool) error
+
+func openLockedDatabase(ctx context.Context, path string, readOnly, create bool, prepare prepareDatabase) (*Store, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if path == "" {
 		return nil, ErrInvalidRecord
 	}
 	path, err := filepath.Abs(path)
@@ -76,15 +95,15 @@ func openStore(ctx context.Context, path string, workspace intent.Name, readOnly
 	if err != nil {
 		return nil, fmt.Errorf("open workspace state directory: %w", err)
 	}
-	db, err := openDatabase(ctx, directory, workspace, readOnly, create)
+	db, err := openDatabase(ctx, directory, readOnly, create, prepare)
 	if err != nil {
 		directory.Close()
 		return nil, fmt.Errorf("open workspace state: %w", classify(err))
 	}
-	return &Store{directory: directory, db: db, workspace: workspace, readOnly: readOnly}, nil
+	return &Store{directory: directory, db: db, readOnly: readOnly}, nil
 }
 
-func openDatabase(ctx context.Context, directory *os.File, workspace intent.Name, readOnly, create bool) (*sql.DB, error) {
+func openDatabase(ctx context.Context, directory *os.File, readOnly, create bool, prepare prepareDatabase) (*sql.DB, error) {
 	exists, err := checkDatabaseFiles(directory)
 	if err != nil {
 		return nil, err
@@ -93,7 +112,7 @@ func openDatabase(ctx context.Context, directory *os.File, workspace intent.Name
 		if !create {
 			return nil, ErrNotFound
 		}
-		if err := initialize(ctx, directory, workspace); err != nil {
+		if err := initialize(ctx, directory, prepare); err != nil {
 			return nil, err
 		}
 	}
@@ -101,14 +120,14 @@ func openDatabase(ctx context.Context, directory *os.File, workspace intent.Name
 	if err != nil {
 		return nil, err
 	}
-	if err := prepareSchema(ctx, db, workspace, false, readOnly); err != nil {
+	if err := prepare(ctx, db, false); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return db, nil
 }
 
-func initialize(ctx context.Context, directory *os.File, workspace intent.Name) error {
+func initialize(ctx context.Context, directory *os.File, prepare prepareDatabase) error {
 	file, err := os.CreateTemp(directory.Name(), ".state-*.db")
 	if err != nil {
 		return err
@@ -122,7 +141,7 @@ func initialize(ctx context.Context, directory *os.File, workspace intent.Name) 
 	if err != nil {
 		return err
 	}
-	if err := errors.Join(prepareSchema(ctx, db, workspace, true, false), db.Close()); err != nil {
+	if err := errors.Join(prepare(ctx, db, true), db.Close()); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
