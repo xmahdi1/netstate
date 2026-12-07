@@ -177,10 +177,29 @@ func TestExecutionJournalSurvivesProcessCrash(t *testing.T) {
 	if !still.InterruptedAt.Equal(after.InterruptedAt) || still.Operations[1] != after.Operations[1] {
 		t.Fatalf("second restart rewrote the interruption: %+v", still)
 	}
-	evidence := sha256.Sum256([]byte("verified fixture after crash"))
-	wantJournalError(t, store.ReconcileOperation(ctx, id, 1, OperationApplied, evidence), nil)
-	wantJournalError(t, store.ReleaseInterrupted(ctx, id), nil)
-	next, err := store.BeginExecution(ctx, after.Plan)
+	observation := observedFixture()
+	observation.Device = after.Operations[1].Device
+	observation.ObservedAt = time.Now().UTC()
+	observation.Complete = true
+	observation.Fields = observation.Fields[:1]
+	observation.Fields[0].Resource = after.Operations[1].Resource
+	snapshot := saveFixture(t, store, observation)
+	wantJournalError(t, store.ResolveInterrupted(ctx, id, after.InterruptedAt, nil), ErrExecutionState)
+	wantJournalError(t, store.ResolveInterrupted(ctx, id, after.InterruptedAt,
+		[]OperationReadback{{Position: 1, Snapshot: snapshot, Outcome: OperationApplied}}), nil)
+	resolved, err := store.ExecutionJournal(ctx, id)
+	wantJournalError(t, err, nil)
+	if resolved.FinishedAt.IsZero() || resolved.Operations[1].Status != OperationUnknown ||
+		resolved.Operations[1].ReadbackSnapshot != snapshot || resolved.Operations[2].Status != OperationSkipped {
+		t.Fatalf("readback did not close the interrupted run: %+v", resolved)
+	}
+	_, err = store.BeginExecution(ctx, after.Plan)
+	wantJournalError(t, err, ErrExecutionState)
+	newPlan := sha256.Sum256([]byte("new plan after reconciliation"))
+	wantJournalError(t, store.Update(ctx, func(w *Write) error {
+		return w.RecordPlan(Plan{Digest: newPlan, CreatedAt: time.Now()})
+	}), nil)
+	next, err := store.BeginExecution(ctx, newPlan)
 	if err != nil || next.ID() <= id {
 		t.Fatalf("recovery did not allow a new writer: %d, %v", next.ID(), err)
 	}

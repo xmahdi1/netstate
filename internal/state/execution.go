@@ -65,6 +65,14 @@ func (s *Store) beginExecution(ctx context.Context, plan Digest, source RunID, s
 		if locked {
 			return ErrExecutionLocked
 		}
+		var interrupted bool
+		if err := w.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM execution_run
+			WHERE plan_digest = ? AND interrupted_at IS NOT NULL)`, plan[:]).Scan(&interrupted); err != nil {
+			return err
+		}
+		if interrupted {
+			return ErrExecutionState
+		}
 		var recoveryOf sql.NullInt64
 		if source != 0 {
 			if err := w.checkRecoverySource(source, sourcePlan); err != nil {

@@ -27,7 +27,10 @@ var journalSchema string
 //go:embed migrations/005_recovery.sql
 var recoverySchema string
 
-var migrations = [...]string{identitySchema, metadataSchema, observationSchema, journalSchema, recoverySchema}
+//go:embed migrations/006_execution_readback.sql
+var executionReadbackSchema string
+
+var migrations = [...]string{identitySchema, metadataSchema, observationSchema, journalSchema, recoverySchema, executionReadbackSchema}
 
 func prepareSchema(ctx context.Context, db *sql.DB, workspace intent.Name, fresh, readOnly bool) error {
 	tx, err := db.BeginTx(ctx, nil)

@@ -41,3 +41,17 @@ Expect the lab's observed interface fields to be marked `unmanaged`. Discovery s
 | `unknown` | The snapshot could not confirm the value, or the field was outside its coverage. |
 
 The default observation age limit is 15 minutes. Use `--max-age` to set the limit. Run `discover` again if a snapshot is stale. Review commands read saved state and leave device configuration alone.
+
+## If a write is interrupted
+
+The public CLI currently ends at plan review. In the execution service, an interrupted write leaves the workspace locked. Check the original plan and the journal entry for the affected interface. Confirm that the device has finished or canceled the request, then read the same interface again.
+
+For example, an interrupted change from MTU `1400` to `1450` has these possible readbacks.
+
+| Fresh readback | What it establishes |
+|---|---|
+| `1450` | The interface has the planned value. |
+| `1400` | The interface has the original value. |
+| Another value or no reliable read | The workspace stays locked for investigation. |
+
+NetState keeps the original journal result alongside the readback. Any further change needs a fresh plan and approval. The command-line workflow is tracked in [issue #62](https://github.com/xmahdi1/netstate/issues/62).
