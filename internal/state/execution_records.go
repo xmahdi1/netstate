@@ -21,13 +21,15 @@ type ExecutionJournal struct {
 
 type JournalOperation struct {
 	OperationIntent
-	Position     int
-	Status       OperationStatus
-	StartedAt    time.Time
-	ResultAt     time.Time
-	Reconciled   OperationStatus
-	ReconciledAt time.Time
-	Evidence     Digest
+	Position         int
+	Status           OperationStatus
+	StartedAt        time.Time
+	ResultAt         time.Time
+	Reconciled       OperationStatus
+	ReconciledAt     time.Time
+	Evidence         Digest
+	ReadbackSnapshot int64
+	Readback         OperationStatus
 }
 
 // UnfinishedExecution returns the ID of the run holding the workspace lock.
@@ -71,7 +73,7 @@ func (s *Store) ExecutionJournal(ctx context.Context, id RunID) (ExecutionJourna
 
 	rows, err := tx.QueryContext(ctx, `
 		SELECT position, device, resource, intent_digest, status, started_at, result_at,
-			reconciled_status, reconciled_at, evidence_digest
+			reconciled_status, reconciled_at, evidence_digest, readback_snapshot, readback_status
 		FROM execution_operation WHERE run_id = ? ORDER BY position`, id)
 	if err != nil {
 		return ExecutionJournal{}, classify(err)
@@ -97,8 +99,10 @@ func readJournalOperation(s *Store, rows *sql.Rows) (JournalOperation, error) {
 	var op JournalOperation
 	var device, resource string
 	var digest, evidence []byte
-	var started, result, reconciled, resolution sql.NullString
-	err := rows.Scan(&op.Position, &device, &resource, &digest, &op.Status, &started, &result, &resolution, &reconciled, &evidence)
+	var started, result, reconciled, resolution, readback sql.NullString
+	var snapshot sql.NullInt64
+	err := rows.Scan(&op.Position, &device, &resource, &digest, &op.Status, &started, &result, &resolution, &reconciled, &evidence,
+		&snapshot, &readback)
 	if err != nil {
 		return JournalOperation{}, err
 	}
@@ -117,6 +121,7 @@ func readJournalOperation(s *Store, rows *sql.Rows) (JournalOperation, error) {
 	copy(op.Digest[:], digest)
 	copy(op.Evidence[:], evidence)
 	op.Reconciled = OperationStatus(resolution.String)
+	op.ReadbackSnapshot, op.Readback = snapshot.Int64, OperationStatus(readback.String)
 	return op, nil
 }
 

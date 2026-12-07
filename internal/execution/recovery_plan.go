@@ -114,8 +114,7 @@ func appliedChanges(changes []planner.PlanChange, journal []state.JournalOperati
 				return nil, planner.ErrPlanMismatch
 			}
 			record := journal[next]
-			if record.Position != next || record.Device != change.Device || record.Resource != action.Resource ||
-				record.Digest != state.Digest(action.PayloadDigest) {
+			if !matchesJournalOperation(record, next, change, action) {
 				return nil, planner.ErrPlanMismatch
 			}
 			next++
@@ -144,6 +143,11 @@ func appliedChanges(changes []planner.PlanChange, journal []state.JournalOperati
 	return selected, nil
 }
 
+func matchesJournalOperation(record state.JournalOperation, position int, change planner.PlanChange, action planner.NativeAction) bool {
+	return record.Position == position && record.Device == change.Device && record.Resource == action.Resource &&
+		record.Digest == state.Digest(action.PayloadDigest)
+}
+
 func reversibleInterface(change planner.PlanChange) bool {
 	return change.Resource.Kind == intent.InterfaceKind && change.Kind == driver.ChangeUpdate &&
 		change.ValueDigest == nil && (change.Name == "adminState" || change.Name == "mtu")
@@ -152,6 +156,7 @@ func reversibleInterface(change planner.PlanChange) bool {
 type recoveryObservation struct {
 	value       json.RawMessage
 	fingerprint string
+	snapshot    int64
 }
 
 func recoveryObservations(ctx context.Context, store *state.Store, targets []planner.PlanTarget,
@@ -198,7 +203,7 @@ func recoveryObservations(ctx context.Context, store *state.Store, targets []pla
 				if _, duplicate := result[field]; duplicate || !known || observed.Capability != discover {
 					return nil, manual("a changed field lacks a single verified observation")
 				}
-				result[field] = recoveryObservation{value: value, fingerprint: observed.Fingerprint}
+				result[field] = recoveryObservation{value: value, fingerprint: observed.Fingerprint, snapshot: expected.ID}
 			}
 		}
 	}

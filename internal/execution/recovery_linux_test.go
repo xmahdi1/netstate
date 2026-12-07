@@ -103,6 +103,22 @@ func TestRecoverVerifiesBeforeReleasingWorkspace(t *testing.T) {
 			if _, err := runner.Recover(t.Context(), approval, execute); !errors.Is(err, state.ErrExecutionLocked) || d.writes != 1 {
 				t.Fatalf("a failed recovery could be replayed: %v", err)
 			}
+			reconcile := ReconcileRequest{Run: result.Run, Artifact: content, Original: recovery.Inputs, Current: recovery.Inputs,
+				Key: req.Key, SnapshotKeys: req.SnapshotKeys, SettledAt: journal.InterruptedAt}
+			observed := d.observation
+			observed.ObservedAt = time.Now().UTC()
+			id := useReadback(t, store, &reconcile, observed)
+			if err := ReconcileInterrupted(t.Context(), store, reconcile); err != nil {
+				t.Fatal(err)
+			}
+			resolved := assertStatuses(t, store, result.Run, journal.Operations[0].Status)
+			if resolved.FinishedAt.IsZero() || resolved.Recovery != state.RecoveryNeedsIntervention ||
+				resolved.Operations[0].Readback != state.OperationNotApplied || resolved.Operations[0].ReadbackSnapshot != id {
+				t.Fatalf("reconciliation misrepresented the failed recovery: %+v", resolved)
+			}
+			if _, err := runner.Recover(t.Context(), approval, execute); !errors.Is(err, state.ErrExecutionState) || d.writes != 1 {
+				t.Fatalf("interrupted recovery replayed after readback: %v", err)
+			}
 		})
 	}
 }
