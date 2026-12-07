@@ -177,20 +177,31 @@ type baselineReader struct {
 }
 
 func (r baselineReader) lastApplied(ctx context.Context, claim state.Ownership, fingerprint string, mode intent.ManagementMode) (json.RawMessage, BlockerCode, error) {
-	if claim.Adoption == (state.Digest{}) {
-		return nil, BaselineMissing, nil
-	}
-	audit, err := r.store.Adoption(ctx, claim.Adoption)
-	if err != nil {
-		return nil, "", err
-	}
-	baseline, ok := r.cache[audit.Plan.SnapshotID]
-	if !ok {
-		baseline, err = r.store.Observation(ctx, audit.Plan.SnapshotID, r.keys)
+	id, err := r.store.VerifiedBaseline(ctx, claim)
+	if errors.Is(err, state.ErrNotFound) {
+		if claim.Adoption == (state.Digest{}) {
+			return nil, BaselineMissing, nil
+		}
+		audit, err := r.store.Adoption(ctx, claim.Adoption)
 		if err != nil {
 			return nil, "", err
 		}
-		r.cache[audit.Plan.SnapshotID] = baseline
+		if !slices.ContainsFunc(audit.Plan.Scope, func(scope intent.ManagedResourceFields) bool {
+			return scope.Device == claim.Device && scope.Resource == claim.Resource && slices.Contains(scope.Fields, claim.Field)
+		}) {
+			return nil, BaselineMissing, nil
+		}
+		id = audit.Plan.SnapshotID
+	} else if err != nil {
+		return nil, "", err
+	}
+	baseline, ok := r.cache[id]
+	if !ok {
+		baseline, err = r.store.Observation(ctx, id, r.keys)
+		if err != nil {
+			return nil, "", err
+		}
+		r.cache[id] = baseline
 	}
 	if baseline.Device != claim.Device || baseline.Fingerprint != fingerprint {
 		return nil, IdentityMismatch, nil
@@ -199,16 +210,11 @@ func (r baselineReader) lastApplied(ctx context.Context, claim state.Ownership, 
 		baseline.Capability.Feature != observationFeature(claim.Resource.Kind) {
 		return nil, BaselineMissing, nil
 	}
-	for _, scope := range audit.Plan.Scope {
-		if scope.Device != claim.Device || scope.Resource != claim.Resource || !slices.Contains(scope.Fields, claim.Field) {
-			continue
-		}
-		for _, field := range baseline.Fields {
-			if field.Resource == claim.Resource && field.Field == claim.Field && field.State == intent.ObservationPresent {
-				value, ok := normalizeValue(Field{Device: claim.Device, Resource: claim.Resource, Name: claim.Field}, field.Value)
-				if ok {
-					return value, "", nil
-				}
+	for _, field := range baseline.Fields {
+		if field.Resource == claim.Resource && field.Field == claim.Field && field.State == intent.ObservationPresent {
+			value, ok := normalizeValue(Field{Device: claim.Device, Resource: claim.Resource, Name: claim.Field}, field.Value)
+			if ok {
+				return value, "", nil
 			}
 		}
 	}

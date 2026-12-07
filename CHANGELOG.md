@@ -52,3 +52,4 @@
 - Add `history` to list execution runs and inspect original outcomes alongside later readback.
 - Add `adopt` to review and approve field ownership from a saved discovery snapshot.
 - Prepare and apply an explicitly approved MTU change on an enrolled interface in the isolated Linux lab.
+- Add `verify` to read back an applied lab MTU and record a confirmed baseline for later plans.

@@ -30,7 +30,10 @@ var recoverySchema string
 //go:embed migrations/006_execution_readback.sql
 var executionReadbackSchema string
 
-var migrations = [...]string{identitySchema, metadataSchema, observationSchema, journalSchema, recoverySchema, executionReadbackSchema}
+//go:embed migrations/007_execution_verification.sql
+var executionVerificationSchema string
+
+var migrations = [...]string{identitySchema, metadataSchema, observationSchema, journalSchema, recoverySchema, executionReadbackSchema, executionVerificationSchema}
 
 func prepareSchema(ctx context.Context, db *sql.DB, workspace intent.Name, fresh, readOnly bool) error {
 	tx, err := db.BeginTx(ctx, nil)
@@ -105,6 +108,9 @@ func checkTables(ctx context.Context, tx *sql.Tx, version int) error {
 	query := "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('workspace', 'resource')"
 	want := 2
 	switch {
+	case version >= 7:
+		query = "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('workspace', 'resource', 'snapshot', 'ownership', 'plan', 'observation_payload', 'adoption', 'execution_run', 'execution_operation', 'execution_verification')"
+		want = 10
 	case version >= 4:
 		query = "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('workspace', 'resource', 'snapshot', 'ownership', 'plan', 'observation_payload', 'adoption', 'execution_run', 'execution_operation')"
 		want = 9

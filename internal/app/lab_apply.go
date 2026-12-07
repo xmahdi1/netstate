@@ -1,11 +1,13 @@
 package app
 
 import (
+	"encoding/json"
 	"errors"
 	"time"
 
 	"github.com/xmahdi1/netstate/internal/intent"
 	"github.com/xmahdi1/netstate/internal/planner"
+	"github.com/xmahdi1/netstate/internal/state"
 )
 
 const LabPlanMaxAge = 15 * time.Minute
@@ -28,4 +30,21 @@ type LabApplyView struct {
 	APIVersion string      `json:"apiVersion"`
 	Workspace  intent.Name `json:"workspace"`
 	Run        HistoryRun  `json:"run"`
+}
+
+type LabVerifyRequest struct {
+	LabPlanRequest
+	Artifact string
+	Run      state.RunID
+}
+
+type LabVerificationView struct {
+	APIVersion string                   `json:"apiVersion"`
+	Run        state.RunID              `json:"run"`
+	Field      planner.Field            `json:"field"`
+	Expected   json.RawMessage          `json:"expected"`
+	Observed   json.RawMessage          `json:"observed,omitempty"`
+	Status     state.VerificationStatus `json:"status"`
+	SnapshotID int64                    `json:"snapshotId,omitempty"`
+	Reason     string                   `json:"reason,omitempty"`
 }

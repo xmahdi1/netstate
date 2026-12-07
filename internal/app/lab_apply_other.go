@@ -16,3 +16,7 @@ func (s Service) PlanLab(context.Context, LabPlanRequest, string, time.Time) (Pl
 func (s Service) ApplyLab(context.Context, LabApplyRequest, time.Time) (LabApplyView, error) {
 	return LabApplyView{}, state.ErrUnsupportedPlatform
 }
+
+func (s Service) VerifyLab(context.Context, LabVerifyRequest) (LabVerificationView, error) {
+	return LabVerificationView{}, state.ErrUnsupportedPlatform
+}

@@ -17,6 +17,7 @@ The examples use the `netstate` executable. If you built it in the repository as
 | `netstate plan --snapshot ID --state-dir DIR --key-file FILE` | Compare saved observations with intent. Use `--out FILE` to save a preview. |
 | `netstate plan --for-apply --enrollment FILE --out FILE` | Prepare an execution plan for one adopted Linux lab MTU. Also pass the workspace, snapshot, state directory, and key. |
 | `netstate apply --allow-lab-write --approve ID [options] FILE` | Apply an exact reviewed Linux lab plan. Pass the same workspace, enrollment, state directory, and key. |
+| `netstate verify --run ID --plan FILE [options]` | Read back a finished lab MTU change and record the result. Pass the workspace, enrollment, state directory, and key used by the run. |
 | `netstate drift --snapshot ID --state-dir DIR --key-file FILE` | Compare saved observations with ownership and desired state. |
 | `netstate show --id ID FILE` | Verify and display a saved plan. |
 | `netstate show --snapshot ID` | Read a saved observation from existing workspace state. |
@@ -27,7 +28,7 @@ The examples use the `netstate` executable. If you built it in the repository as
 
 | Option | Commands | Default |
 |---|---|---|
-| `-f FILE` | `validate`, `compile`, `generate`, `discover`, `adopt`, `plan`, `apply`, `drift` | `netstate.yaml` |
+| `-f FILE` | `validate`, `compile`, `generate`, `discover`, `adopt`, `plan`, `apply`, `verify`, `drift` | `netstate.yaml` |
 | `--out DIR` | `compile`, `generate` | Print to standard output only. |
 | `--out FILE` | `plan` | Print the preview without saving a file. |
 | `--max-age DURATION` | `plan`, `drift` | `15m` |
@@ -103,5 +104,5 @@ To see older runs, pass the suggested `--before` ID, or use `nextBefore` from th
 | `2` | Invalid arguments, invalid workspace, or an unsupported command or rendering capability. |
 | `3` | Output exists, a plan is blocked, expired, or changed, a snapshot is missing or stale, discovery found a mismatch, or execution history is unavailable for the selected state or run. |
 | `4` | The approved write failed and did not take effect. |
-| `5` | Apply needs intervention. Read the execution journal before making another change. |
+| `5` | Apply needs intervention, or verification failed or could not read the field. Read the result before making another change. |
 | `6` | Apply needs explicit write permission and approval of the exact plan. |

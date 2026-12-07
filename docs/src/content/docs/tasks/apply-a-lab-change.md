@@ -47,6 +47,24 @@ bin/netstate plan --for-apply -f "$WORKSPACE_DIR/netstate.yaml" \
   --enrollment "$lab/enrollment.json" --out "$lab/replan.json"
 ```
 
-Expect `No changes.` Use the new snapshot ID if it differs from `2`. Type `exit` to remove the test namespace and interface.
+Expect `No changes.` Use the new snapshot ID if it differs from `2`.
+
+## Verify the run
+
+```sh
+bin/netstate verify --run 1 --plan "$lab/apply.json" \
+  -f "$WORKSPACE_DIR/netstate.yaml" --enrollment "$lab/enrollment.json" \
+  --state-dir "$lab/state" --key-file "$lab/snapshot.key"
+```
+
+Use the run ID from `apply` and the workspace used for that plan. The result should look like this.
+
+```text
+Run 1  router-a Interface/transit.mtu  pass
+  Expected 1450
+  Observed 1450 (snapshot 3)
+```
+
+A match records `1450` as the starting point for the next change. A different MTU or an unavailable read leaves the last confirmed value in place and returns exit code `5`. Type `exit` to remove the test namespace and interface.
 
 If apply exits with code `5`, inspect the run before doing anything else. [Execution history](/reference/cli/#inspect-an-execution-run)
