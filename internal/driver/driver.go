@@ -4,6 +4,7 @@ package driver
 import (
 	"fmt"
 	"maps"
+	"slices"
 
 	"github.com/xmahdi1/netstate/internal/intent"
 )
@@ -131,6 +132,10 @@ func (registry Registry) ExtensionSchemas() []intent.ExtensionSchema {
 		schemas = append(schemas, schema)
 	}
 	return schemas
+}
+
+func (registry Registry) IDs() []intent.DriverRef {
+	return slices.Sorted(maps.Keys(registry.drivers))
 }
 
 func (registry Registry) Lookup(id intent.DriverRef) (Driver, error) {

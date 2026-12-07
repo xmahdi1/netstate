@@ -46,8 +46,14 @@ type Preview struct {
 
 // Validate checks workspace syntax and semantics without rendering previews.
 func Validate(ctx context.Context, registry driver.Registry, filename string) []Diagnostic {
-	_, _, diagnostics := loadIntent(ctx, registry, filename)
+	_, diagnostics := InspectWorkspace(ctx, registry, filename)
 	return diagnostics
+}
+
+// InspectWorkspace provides validated, canonical intent without rendering.
+func InspectWorkspace(ctx context.Context, registry driver.Registry, filename string) (intent.CanonicalWorkspace, []Diagnostic) {
+	_, desired, diagnostics := loadIntent(ctx, registry, filename)
+	return desired, diagnostics
 }
 
 // Compile loads a workspace, checks the selected targets, and renders local previews.

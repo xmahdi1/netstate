@@ -3,7 +3,7 @@ title: REST API contract
 description: See the planned HTTP routes, job workflow, and error responses.
 ---
 
-The [OpenAPI contract](https://github.com/xmahdi1/netstate/blob/main/api/openapi.yaml) defines the planned `/api/v1` interface. The server implementation is tracked in [#67–#71](https://github.com/xmahdi1/netstate/milestone/6). Use the [CLI](/reference/cli/) for the commands available today.
+The [OpenAPI contract](https://github.com/xmahdi1/netstate/blob/main/api/openapi.yaml) defines the `/api/v1` interface. The server has routes for status, driver profiles, workspace inventory, and validation. Starting a server from the [CLI](/reference/cli/) is tracked in [#71](https://github.com/xmahdi1/netstate/issues/71).
 
 The listener defaults to `127.0.0.1:8080`. Use an IP address and port for the bind address. A non-loopback listener requires a TLS certificate and private key.
 
@@ -21,9 +21,27 @@ The server authenticates the bearer token and checks its roles in the requested 
 
 Use the unpadded base64url encoding of 32 random bytes as the bearer token. The server configuration uses the lowercase SHA-256 digest of the original bytes. During rotation, both digests can be assigned briefly to the same identity.
 
-## Submit a job
+## Inspect and validate a workspace
 
-These examples show requests for a configured server. Use the server-issued workspace ID and an API token with permission for that workspace. Read the current revision from `GET /workspaces/{workspaceId}`.
+These requests assume an operator has configured a server and given you a token. Copy the workspace ID and revision from the workspace list.
+
+```sh
+api=http://127.0.0.1:8080/api/v1
+curl -sS "$api/workspaces" -H "Authorization: Bearer $NETSTATE_TOKEN"
+
+workspace_id=6610337f-9f8c-46ea-beb0-f3da95a78632
+curl -sS "$api/workspaces/$workspace_id/devices?limit=25" \
+  -H "Authorization: Bearer $NETSTATE_TOKEN"
+curl -i "$api/workspaces/$workspace_id/validations" \
+  -H "Authorization: Bearer $NETSTATE_TOKEN" \
+  --json '{"revision":"rev-1"}'
+```
+
+The device list shows names, scopes, and drivers. Validation returns `200` for valid intent, `409` for a stale revision, or `422` with diagnostics for invalid intent.
+
+## Job workflow
+
+This example shows the planned job API. Use the server-issued workspace ID and an API token with permission for that workspace. Read the current revision from `GET /workspaces/{workspaceId}`.
 
 ```sh
 api=http://127.0.0.1:8080/api/v1
