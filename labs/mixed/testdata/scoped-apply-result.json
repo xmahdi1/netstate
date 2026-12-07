@@ -1,0 +1,54 @@
+{
+  "initialChanges": 2,
+  "journal": {
+    "linux-edge": "applied",
+    "srl-edge": "applied"
+  },
+  "unmanagedFieldsPreserved": 6,
+  "before": {
+    "linux-gateway": {
+      "status": "pass",
+      "presence": "present"
+    },
+    "linux-to-srlinux": {
+      "status": "pass",
+      "presence": "absent"
+    },
+    "management-link": {
+      "status": "pass",
+      "presence": "present"
+    },
+    "srlinux-gateway": {
+      "status": "pass",
+      "presence": "present"
+    },
+    "srlinux-to-linux": {
+      "status": "pass",
+      "presence": "absent"
+    }
+  },
+  "after": {
+    "linux-gateway": {
+      "status": "pass",
+      "presence": "present"
+    },
+    "linux-to-srlinux": {
+      "status": "pass",
+      "presence": "present"
+    },
+    "management-link": {
+      "status": "pass",
+      "presence": "present"
+    },
+    "srlinux-gateway": {
+      "status": "pass",
+      "presence": "present"
+    },
+    "srlinux-to-linux": {
+      "status": "pass",
+      "presence": "present"
+    }
+  },
+  "remainingChanges": 0,
+  "remainingBlockers": 0
+}
