@@ -64,26 +64,51 @@ func (s Service) PreviewPlan(ctx context.Context, request PlanningRequest, path 
 		return PlanView{}, err
 	}
 	defer loaded.close()
+	artifact, err := loaded.previewArtifact(ctx, request, now)
+	if err != nil {
+		return PlanView{}, err
+	}
+	return savePlanView(ctx, artifact, path)
+}
 
+// PreviewPlan builds a preview against this loaded revision and saved observations.
+func (p PreparedWorkspace) PreviewPlan(ctx context.Context, request PlanningRequest, now time.Time) (PlanView, error) {
+	if len(request.SnapshotIDs) == 0 || request.MaxAge <= 0 || now.IsZero() {
+		return PlanView{}, ErrMissingObservation
+	}
+	loaded, err := openPlanningWorkspace(ctx, request, now, state.OpenReadOnly, p.registry, p.workspace.Desired)
+	if err != nil {
+		return PlanView{}, err
+	}
+	defer loaded.close()
+	artifact, err := loaded.previewArtifact(ctx, request, now)
+	if err != nil {
+		return PlanView{}, err
+	}
+	return savePlanView(ctx, artifact, "")
+}
+
+func (loaded *planningState) previewArtifact(ctx context.Context, request PlanningRequest, now time.Time) (planner.PlanArtifact, error) {
 	diffRequest := planner.DiffRequest{Desired: loaded.desired, SnapshotIDs: request.SnapshotIDs}
 	var diff planner.DiffResult
+	var err error
 	if loaded.desired.Management.Mode == intent.ModeAuthoritative {
 		diff, err = planner.DiffAuthoritative(ctx, loaded.registry, loaded.store, loaded.snapshotKey, diffRequest)
 	} else {
 		diff, err = planner.DiffScoped(ctx, loaded.store, loaded.snapshotKey, diffRequest)
 	}
 	if err != nil {
-		return PlanView{}, err
+		return planner.PlanArtifact{}, err
 	}
 	// Saved field observations do not prove that a topology change preserves
 	// management reachability. Keep such proposals blocked.
 	schedule, err := planner.ScheduleChanges(planner.ScheduleRequest{Diff: diff})
 	if err != nil {
-		return PlanView{}, err
+		return planner.PlanArtifact{}, err
 	}
 	inputs, err := loaded.planInputs(ctx)
 	if err != nil {
-		return PlanView{}, err
+		return planner.PlanArtifact{}, err
 	}
 	var proposals []planner.Change
 	if len(schedule.Blockers) != 0 {
@@ -91,13 +116,9 @@ func (s Service) PreviewPlan(ctx context.Context, request PlanningRequest, path 
 	}
 	key := loaded.planKey()
 	defer clear(key[:])
-	artifact, err := planner.NewPlanArtifact(key, planner.PlanRequest{
+	return planner.NewPlanArtifact(key, planner.PlanRequest{
 		Inputs: inputs, CreatedAt: now, ExpiresAt: loaded.expires, Schedule: schedule, Proposals: proposals,
 	})
-	if err != nil {
-		return PlanView{}, err
-	}
-	return savePlanView(ctx, artifact, path)
 }
 
 func (p *planningState) planKey() planner.PlanKey {
@@ -162,6 +183,12 @@ func openPlanningState(ctx context.Context, request PlanningRequest, now time.Ti
 	if err != nil {
 		return nil, err
 	}
+	return openPlanningWorkspace(ctx, request, now, open, registry, desired)
+}
+
+func openPlanningWorkspace(ctx context.Context, request PlanningRequest, now time.Time,
+	open func(context.Context, string, intent.Name) (*state.Store, error),
+	registry driver.Registry, desired intent.CanonicalWorkspace) (*planningState, error) {
 	store, err := open(ctx, request.StateDir, desired.ID.Name)
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, state.ErrNotFound) {
 		return nil, fmt.Errorf("%w: run discover or select its state directory", ErrMissingObservation)

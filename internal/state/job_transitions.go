@@ -22,6 +22,7 @@ type JobOutcome struct {
 	Output      string
 	ProblemCode string
 	RunID       RunID
+	PlanID      string
 }
 
 // ClaimJob records the earliest available job as running before handing off
@@ -88,6 +89,9 @@ func (s *JobStore) FinishJob(ctx context.Context, workspaceID, id string, outcom
 		if err != nil {
 			return err
 		}
+		if (outcome.PlanID != "") != (job.Kind == JobPlan && outcome.State == JobSucceeded) {
+			return ErrInvalidRecord
+		}
 		switch {
 		case job.State == JobCancelRequested:
 		case job.State == JobRunning && outcome.State != JobCanceled:
@@ -100,7 +104,8 @@ func (s *JobStore) FinishJob(ctx context.Context, workspaceID, id string, outcom
 }
 
 func (outcome JobOutcome) valid() bool {
-	if outcome.RunID < 0 || (outcome.Output != "" && !json.Valid([]byte(outcome.Output))) {
+	if outcome.RunID < 0 || (outcome.Output != "" && !json.Valid([]byte(outcome.Output))) ||
+		(outcome.PlanID != "" && !planIDPattern.MatchString(outcome.PlanID)) {
 		return false
 	}
 	switch outcome.State {
@@ -134,8 +139,8 @@ func transitionJob(w *Write, job Job, outcome JobOutcome) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
-	if _, err := w.tx.ExecContext(w.ctx, "UPDATE job SET state = ?, updated_at = ?, output = ?, problem_code = ?, run_id = ? WHERE id = ?",
-		outcome.State, at, outcome.Output, outcome.ProblemCode, outcome.RunID, job.ID); err != nil {
+	if _, err := w.tx.ExecContext(w.ctx, "UPDATE job SET state = ?, updated_at = ?, output = ?, problem_code = ?, run_id = ?, plan_id = ? WHERE id = ?",
+		outcome.State, at, outcome.Output, outcome.ProblemCode, outcome.RunID, outcome.PlanID, job.ID); err != nil {
 		return Job{}, err
 	}
 	if _, err := w.tx.ExecContext(w.ctx, `INSERT INTO job_event (job_id, sequence, time, state)

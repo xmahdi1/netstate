@@ -18,6 +18,7 @@ var (
 	jobUUID                = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	jobKey                 = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 	jobRef                 = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
+	planIDPattern          = regexp.MustCompile(`^[a-f0-9]{64}$`)
 )
 
 type JobKind string
@@ -206,6 +207,16 @@ func (s *JobStore) Job(ctx context.Context, workspaceID, id string) (Job, error)
 	s.store.mu.RLock()
 	defer s.store.mu.RUnlock()
 	return scanJob(s.store.db.QueryRowContext(ctx, "SELECT "+jobColumns+" FROM job WHERE workspace_id = ? AND id = ?", workspaceID, id))
+}
+
+// PlanPreview returns an immutable review published by a successful plan job.
+func (s *JobStore) PlanPreview(ctx context.Context, workspaceID, id string) (string, error) {
+	s.store.mu.RLock()
+	defer s.store.mu.RUnlock()
+	var output string
+	err := s.store.db.QueryRowContext(ctx, `SELECT output FROM job WHERE workspace_id = ? AND plan_id = ?
+		AND kind = 'plan' AND state = 'succeeded' AND plan_id <> '' LIMIT 1`, workspaceID, id).Scan(&output)
+	return output, classify(err)
 }
 
 // JobEvents reads an ordered page after the supplied sequence. A cursor past
