@@ -16,6 +16,7 @@ import (
 	"github.com/xmahdi1/netstate/internal/drivers/linuxfrr"
 	"github.com/xmahdi1/netstate/internal/execution"
 	"github.com/xmahdi1/netstate/internal/preflight"
+	"github.com/xmahdi1/netstate/internal/state"
 )
 
 func TestLabApplyCLI(t *testing.T) {
@@ -28,17 +29,22 @@ func TestLabApplyCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	child := exec.CommandContext(ctx, "unshare", "--net", self, "-test.run=^TestLabApplyCLIChild$", "-test.v")
-	child.Env = append(os.Environ(), "NETSTATE_TEST_CLI_LAB_CHILD=1")
-	output, err := child.CombinedOutput()
-	if err != nil {
-		t.Fatalf("isolated CLI lab failed: %v\n%s", err, output)
+	for _, scenario := range []string{"recovery", "reconcile"} {
+		t.Run(scenario, func(t *testing.T) {
+			child := exec.CommandContext(ctx, "unshare", "--net", self, "-test.run=^TestLabApplyCLIChild$", "-test.v")
+			child.Env = append(os.Environ(), "NETSTATE_TEST_CLI_LAB_CHILD="+scenario)
+			output, err := child.CombinedOutput()
+			if err != nil {
+				t.Fatalf("isolated CLI lab failed: %v\n%s", err, output)
+			}
+			t.Logf("%s", output)
+		})
 	}
-	t.Logf("%s", output)
 }
 
 func TestLabApplyCLIChild(t *testing.T) {
-	if os.Getenv("NETSTATE_TEST_CLI_LAB_CHILD") != "1" {
+	scenario := os.Getenv("NETSTATE_TEST_CLI_LAB_CHILD")
+	if scenario != "recovery" && scenario != "reconcile" {
 		t.Skip("run by the isolated CLI lab")
 	}
 	current, err := os.Stat("/proc/self/ns/net")
@@ -139,6 +145,51 @@ spec:
 		t.Fatalf("missing execution plan: %+v, %v", plan, err)
 	}
 	planID := fmt.Sprintf("%x", plan.ID[:])
+	if scenario == "reconcile" {
+		store, err := state.OpenExisting(ctx, stateDir, "lab")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer store.Close()
+		digest := state.Digest(plan.ID)
+		if err := store.Update(ctx, func(w *state.Write) error {
+			return w.RecordPlan(state.Plan{Digest: digest, CreatedAt: plan.Plan.CreatedAt})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		run, err := store.BeginExecution(ctx, digest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		change := plan.Plan.Changes[0]
+		op := state.OperationIntent{Device: change.Device, Resource: change.Resource, Digest: state.Digest(change.Native[0].PayloadDigest)}
+		if err := run.Prepare(ctx, []state.OperationIntent{op}); err != nil {
+			t.Fatal(err)
+		}
+		if err := run.StartOperation(ctx, 0, op.Digest); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
+		runArgs := []string{"--run", fmt.Sprint(run.ID()), "--plan", planFile, "--enrollment", enrollment}
+		call(exitUnauthorized, "reconcile", runArgs...)
+		ip("link", "set", "transit", "mtu", "1430")
+		confirmed := append(runArgs, "--confirm-settled")
+		output := call(exitApplyUnknown, "reconcile", confirmed...)
+		if !strings.Contains(output, "Interface/transit  unknown") || !strings.Contains(output, "Observed MTU 1430") {
+			t.Fatalf("unmatched MTU did not preserve the uncertain outcome: %s", output)
+		}
+		assertMTU(1430)
+		ip("link", "set", "transit", "mtu", "1450")
+		output = call(exitSuccess, "reconcile", confirmed...)
+		if !strings.Contains(output, "finished after interruption") || !strings.Contains(output, "Readback applied") {
+			t.Fatalf("reconciliation did not preserve the verified result: %s", output)
+		}
+		assertMTU(1450)
+		call(exitConflict, "apply", "--enrollment", enrollment, "--allow-lab-write", "--approve", planID, planFile)
+		return
+	}
 	call(exitUnauthorized, "apply", "--enrollment", enrollment, "--approve", planID, planFile)
 	call(exitConflict, "apply", "--enrollment", enrollment, "--allow-lab-write", "--approve", strings.Repeat("1", 64), planFile)
 	previewFile := filepath.Join(root, "preview.json")
@@ -204,6 +255,31 @@ spec:
 	followup := call(exitSuccess, "plan", "--for-apply", "--enrollment", enrollment, "--snapshot", "4", "--out", filepath.Join(root, "followup.json"))
 	if !strings.Contains(followup, "Before 1450\n  After 1460") {
 		t.Fatalf("the confirmed value did not become the next baseline: %s", followup)
+	}
+	replaceAdoptionText(t, filepath.Join(root, "network.yaml"), "mtu: 1460", "mtu: 1450")
+	recoveryFile := filepath.Join(root, "recovery.json")
+	var recovery app.PlanView
+	proposed := call(exitSuccess, "rollback", "--run", fmt.Sprint(applied.Run.ID), "--plan", planFile,
+		"--enrollment", enrollment, "--snapshot", "4", "--out", recoveryFile, "--format", "json")
+	if err := json.Unmarshal([]byte(proposed), &recovery); err != nil || recovery.Plan.Recovery == nil || recovery.ID == plan.ID ||
+		recovery.Plan.Recovery.Run != applied.Run.ID || string(recovery.Plan.Changes[0].After) != "1400" {
+		t.Fatalf("expected the inverse plan: %s, error %v", proposed, err)
+	}
+	assertMTU(1450)
+	recoveryID := fmt.Sprintf("%x", recovery.ID[:])
+	call(exitConflict, "apply", "--enrollment", enrollment, "--allow-lab-write", "--source-plan", planFile, "--approve", planID, recoveryFile)
+	call(exitUnauthorized, "apply", "--enrollment", enrollment, "--allow-lab-write", "--approve", recoveryID, recoveryFile)
+	assertMTU(1450)
+	var restored app.LabApplyView
+	output := call(exitRecovered, "apply", "--enrollment", enrollment, "--allow-lab-write", "--source-plan", planFile,
+		"--approve", recoveryID, "--format", "json", recoveryFile)
+	if err := json.Unmarshal([]byte(output), &restored); err != nil || restored.Run.RecoveryOf != applied.Run.ID || restored.Run.Recovery != "recovered" {
+		t.Fatalf("missing verified recovery: %s, error %v", output, err)
+	}
+	assertMTU(1400)
+	output = call(exitSuccess, "verify", "--run", fmt.Sprint(restored.Run.ID), "--plan", recoveryFile, "--enrollment", enrollment)
+	if !strings.Contains(output, "Interface/transit.mtu  pass") || !strings.Contains(output, "Observed 1400") {
+		t.Fatalf("restored MTU could not be verified: %s", output)
 	}
 }
 

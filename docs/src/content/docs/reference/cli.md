@@ -18,6 +18,8 @@ The examples use the `netstate` executable. If you built it in the repository as
 | `netstate plan --for-apply --enrollment FILE --out FILE` | Prepare an execution plan for one adopted Linux lab MTU. Also pass the workspace, snapshot, state directory, and key. |
 | `netstate apply --allow-lab-write --approve ID [options] FILE` | Apply an exact reviewed Linux lab plan. Pass the same workspace, enrollment, state directory, and key. |
 | `netstate verify --run ID --plan FILE [options]` | Read back a finished lab MTU change and record the result. Pass the workspace, enrollment, state directory, and key used by the run. |
+| `netstate rollback --run ID --plan FILE --snapshot ID --out FILE` | Prepare a recovery plan using the original plan and a fresh snapshot. Apply it separately with `--source-plan FILE` and its own approval ID. |
+| `netstate reconcile --run ID --plan FILE --confirm-settled` | Resolve an interrupted lab MTU write from fresh readback after confirming the old request has settled. |
 | `netstate drift --snapshot ID --state-dir DIR --key-file FILE` | Compare saved observations with ownership and desired state. |
 | `netstate show --id ID FILE` | Verify and display a saved plan. |
 | `netstate show --snapshot ID` | Read a saved observation from existing workspace state. |
@@ -28,7 +30,7 @@ The examples use the `netstate` executable. If you built it in the repository as
 
 | Option | Commands | Default |
 |---|---|---|
-| `-f FILE` | `validate`, `compile`, `generate`, `discover`, `adopt`, `plan`, `apply`, `verify`, `drift` | `netstate.yaml` |
+| `-f FILE` | `validate`, `compile`, `generate`, `discover`, `adopt`, `plan`, `apply`, `verify`, `rollback`, `reconcile`, `drift` | `netstate.yaml` |
 | `--out DIR` | `compile`, `generate` | Print to standard output only. |
 | `--out FILE` | `plan` | Print the preview without saving a file. |
 | `--max-age DURATION` | `plan`, `drift` | `15m` |
@@ -74,6 +76,8 @@ See [Review a plan and drift](/tasks/plan-and-drift/) for examples of `plan`, `s
 
 For an example with explicit approval and a device write, follow [Apply one lab change](/tasks/apply-a-lab-change/).
 
+For rollback and uncertain write examples, see [Recover a lab change](/tasks/recover-a-lab-change/).
+
 ## Inspect an execution run
 
 Use the state directory and workspace from your execution. History only reads the journal and needs no snapshot key.
@@ -105,4 +109,5 @@ To see older runs, pass the suggested `--before` ID, or use `nextBefore` from th
 | `3` | Output exists, a plan is blocked, expired, or changed, a snapshot is missing or stale, discovery found a mismatch, or execution history is unavailable for the selected state or run. |
 | `4` | The approved write failed and did not take effect. |
 | `5` | Apply needs intervention, or verification failed or could not read the field. Read the result before making another change. |
-| `6` | Apply needs explicit write permission and approval of the exact plan. |
+| `6` | An explicit apply approval or reconciliation confirmation is missing. |
+| `8` | The recovery plan ran and the restored setting was verified. |

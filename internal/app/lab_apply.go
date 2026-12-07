@@ -21,15 +21,29 @@ type LabPlanRequest struct {
 
 type LabApplyRequest struct {
 	LabPlanRequest
-	Artifact   string
-	Confirmed  planner.PlanDigest
-	AllowWrite bool
+	Artifact       string
+	SourceArtifact string
+	Confirmed      planner.PlanDigest
+	AllowWrite     bool
+}
+
+type LabRecoveryRequest struct {
+	LabPlanRequest
+	SourceRun      state.RunID
+	SourceArtifact string
+}
+
+type LabReconcileRequest struct {
+	LabVerifyRequest
+	ConfirmedSettled bool
 }
 
 type LabApplyView struct {
-	APIVersion string      `json:"apiVersion"`
-	Workspace  intent.Name `json:"workspace"`
-	Run        HistoryRun  `json:"run"`
+	APIVersion string          `json:"apiVersion"`
+	Workspace  intent.Name     `json:"workspace"`
+	Run        HistoryRun      `json:"run"`
+	Observed   json.RawMessage `json:"observed,omitempty"`
+	SnapshotID int64           `json:"snapshotId,omitempty"`
 }
 
 type LabVerifyRequest struct {

@@ -65,6 +65,8 @@ Run 1  router-a Interface/transit.mtu  pass
   Observed 1450 (snapshot 3)
 ```
 
-A match records `1450` as the starting point for the next change. A different MTU or an unavailable read leaves the last confirmed value in place and returns exit code `5`. Type `exit` to remove the test namespace and interface.
+A match records `1450` as the starting point for the next change. A different MTU or an unavailable read leaves the last confirmed value in place and returns exit code `5`.
+
+Stay in the same shell to [recover the original MTU](/tasks/recover-a-lab-change/). When you're done, type `exit` to remove the test namespace and interface.
 
 If apply exits with code `5`, inspect the run before doing anything else. [Execution history](/reference/cli/#inspect-an-execution-run)

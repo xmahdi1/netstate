@@ -20,6 +20,7 @@ const (
 	exitApplyFailed  = 4
 	exitApplyUnknown = 5
 	exitUnauthorized = 6
+	exitRecovered    = 8
 )
 
 func applyCommand(ctx context.Context, service app.Service, args []string, stdout, stderr io.Writer) int {
@@ -30,6 +31,7 @@ func applyCommand(ctx context.Context, service app.Service, args []string, stdou
 	flags.StringVar(&request.StateDir, "state-dir", "", "existing workspace state directory")
 	flags.StringVar(&request.KeyFile, "key-file", "", "private snapshot key file")
 	flags.StringVar(&request.Enrollment, "enrollment", "", "trusted local lab enrollment file")
+	flags.StringVar(&request.SourceArtifact, "source-plan", "", "original plan file when applying a recovery plan")
 	flags.BoolVar(&request.AllowWrite, "allow-lab-write", false, "permit the reviewed Linux lab MTU write")
 	approve := flags.String("approve", "", "exact plan ID from review")
 	format := flags.String("format", "human", "output format (human or json)")
@@ -57,6 +59,9 @@ func applyCommand(ctx context.Context, service app.Service, args []string, stdou
 	request.Artifact = flags.Arg(0)
 	view, err := service.ApplyLab(ctx, request, time.Now())
 	status := applyStatus(err)
+	if err == nil && view.Run.Recovery == state.RecoveryRecovered {
+		status = exitRecovered
+	}
 	if view.Run.ID != 0 {
 		var outputErr error
 		if *format == "json" {
@@ -71,14 +76,14 @@ func applyCommand(ctx context.Context, service app.Service, args []string, stdou
 	if err != nil {
 		return cliError(stderr, status, err)
 	}
-	return exitSuccess
+	return status
 }
 
 func applyStatus(err error) int {
 	switch {
 	case err == nil:
 		return exitSuccess
-	case errors.Is(err, execution.ErrReobserve), errors.Is(err, execution.ErrJournal):
+	case errors.Is(err, execution.ErrReobserve), errors.Is(err, execution.ErrJournal), errors.Is(err, execution.ErrManualRecovery):
 		return exitApplyUnknown
 	case errors.Is(err, execution.ErrNotApplied):
 		return exitApplyFailed

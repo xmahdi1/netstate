@@ -56,4 +56,4 @@ For example, an interrupted change from MTU `1400` to `1450` has these possible 
 | `1400` | The interface has the original value. |
 | Another value or no reliable read | The workspace stays locked for investigation. |
 
-NetState keeps the original journal result alongside the readback. Any further change needs a fresh plan and approval. The command-line workflow is tracked in [issue #62](https://github.com/xmahdi1/netstate/issues/62).
+NetState keeps the original journal result alongside the readback. Any further change needs a fresh plan and approval. [Recover a lab change](/tasks/recover-a-lab-change/)
