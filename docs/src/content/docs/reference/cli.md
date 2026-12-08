@@ -40,6 +40,58 @@ The examples use the `netstate` executable. If you built it in the repository as
 
 Put flags before positional arguments, for example `netstate init --format json example`. Run `netstate compile --help` for command help.
 
+## Use a remote workspace
+
+Follow [Start a server](/reference/rest-api/#start-a-server) first. Save the API token in a private file. The token must have access to the workspace you select.
+
+```sh
+umask 077
+printf '%s\n' "$NETSTATE_TOKEN" > client.token
+
+ns() {
+  netstate --server http://127.0.0.1:8080 --token-file client.token "$@"
+}
+ns workspaces
+```
+
+Use HTTPS for another machine. NetState verifies the certificate using the system trust store. Add `--ca-file` for a private CA.
+
+```sh
+netstate --server https://netstate.example:8443 --token-file client.token \
+  --ca-file site-ca.pem ready
+```
+
+Copy the workspace ID and revision from the workspace list. Connection flags and `--workspace` go before the command. Remote commands read intent and state from the server and return JSON.
+
+```sh
+workspace_id=6610337f-9f8c-46ea-beb0-f3da95a78632
+ns --workspace "$workspace_id" devices
+ns --workspace "$workspace_id" validate --revision rev-1
+ns --workspace "$workspace_id" compile --revision rev-1 --request-id compile-example-1
+```
+
+Compilation returns a job ID. Use that ID to read its result.
+
+```sh
+# Replace JOB_ID with the returned ID.
+ns --timeout 2m --workspace "$workspace_id" job --id JOB_ID --wait
+```
+
+`--timeout` defaults to 30 seconds. When waiting times out, check the same job ID again. If a submission loses its response, repeat the same command with the same `--request-id`. Choose a fresh request ID for a different operation.
+
+| Remote command | Example options |
+|---|---|
+| `plan` | `--revision rev-1 --snapshot 1 --request-id plan-1` |
+| `show` | `--id PLAN_ID` |
+| `approve` | `--id PLAN_ID --request-id approve-1` |
+| `apply` | `--id PLAN_ID --approval APPROVAL_ID --request-id apply-1` |
+| `rollback` | `--run 1 --plan PLAN_ID --snapshot 2 --revision rev-1 --request-id recovery-1` |
+| `job-events` | `--id JOB_ID` |
+
+Use `plan --for-apply` for the [enrolled Linux workflow](/reference/rest-api/#review-a-change). A recovery plan needs its own approval. Remote mode rejects local options such as `-f`, `--state-dir`, and `--key-file`.
+
+Remote `job --wait` exits with 0 for success, 4 for failure or cancellation, and 5 if the job needs intervention. A server rejects unauthenticated or forbidden requests with exit code 6. Connection, TLS, and timeout errors use 7.
+
 ## Save a report
 
 ```sh

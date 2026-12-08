@@ -9,7 +9,8 @@ import (
 )
 
 func TestRun(t *testing.T) {
-	const expectedHelp = "Usage: netstate <init|validate|compile|generate|schema|discover|adopt|plan|show|apply|verify|rollback|reconcile|drift|history|serve|version> [options]\n"
+	const expectedHelp = "Usage: netstate <init|validate|compile|generate|schema|discover|adopt|plan|show|apply|verify|rollback|reconcile|drift|history|serve|version> [options]\n" +
+		"Usage: netstate --server URL --token-file FILE [--ca-file FILE] [--workspace ID] <command> [options]\n"
 	tests := []struct {
 		name       string
 		args       []string
