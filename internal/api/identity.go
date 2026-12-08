@@ -64,10 +64,10 @@ type permissions map[Permission]bool
 // SHA-256 digests of the original 32 random token bytes. More than one digest
 // can be configured temporarily during rotation.
 type IdentityConfig struct {
-	ID           string
-	TokenDigests []string
-	Global       []Permission
-	Workspaces   map[string][]Role
+	ID           string            `json:"id"`
+	TokenDigests []string          `json:"tokenDigests"`
+	Global       []Permission      `json:"global"`
+	Workspaces   map[string][]Role `json:"workspaces"`
 }
 
 // Principal is a verified identity and its immutable permission grants.

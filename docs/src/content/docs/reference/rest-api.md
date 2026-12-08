@@ -1,25 +1,78 @@
 ---
-title: REST API contract
-description: See the planned HTTP routes, job workflow, and error responses.
+title: REST API
+description: Start a server, authenticate requests, and run jobs.
 ---
 
-The [OpenAPI contract](https://github.com/xmahdi1/netstate/blob/main/api/openapi.yaml) defines the `/api/v1` interface. The server has routes for status, driver profiles, workspace inventory, validation, compilation, and plan previews. Starting a server from the [CLI](/reference/cli/) is tracked in [#71](https://github.com/xmahdi1/netstate/issues/71).
+## Start a server
 
-The listener defaults to `127.0.0.1:8080`. Use an IP address and port for the bind address. A non-loopback listener requires a TLS certificate and private key.
+On Linux, create an example workspace and generate a token. Keep the token for API requests and put its digest in the server configuration.
 
-A server can reserve write access to its workspace state. While it owns that state, use the API for changes. Local read-only inspection is available between server operations.
+```sh
+netstate init example
+cd example
+umask 077
+openssl rand -out api-token.bin 32
+NETSTATE_TOKEN=$(openssl base64 -A -in api-token.bin | tr '+/' '-_' | tr -d '=')
+TOKEN_DIGEST=$(sha256sum api-token.bin | cut -d ' ' -f 1)
+rm api-token.bin
+```
+
+Save the configuration and start the server.
+
+```sh
+cat > server.yaml <<EOF
+apiVersion: netstate.io/server/v1alpha1
+jobsDir: jobs
+identities:
+  - id: local-viewer
+    tokenDigests: ["$TOKEN_DIGEST"]
+    global: ["server:read"]
+    workspaces:
+      6610337f-9f8c-46ea-beb0-f3da95a78632: [viewer]
+workspaces:
+  - id: 6610337f-9f8c-46ea-beb0-f3da95a78632
+    name: example-lab
+    revision: rev-1
+    manifest: netstate.yaml
+EOF
+netstate serve --config server.yaml &
+server_pid=$!
+```
+
+Once NetState prints its listening address, check readiness and list the workspace.
+
+```sh
+api=http://127.0.0.1:8080/api/v1
+curl -fsS "$api/readyz" -H "Authorization: Bearer $NETSTATE_TOKEN"
+curl -fsS "$api/workspaces" -H "Authorization: Bearer $NETSTATE_TOKEN"
+```
+
+Run `kill "$server_pid"` when you finish. In the foreground, use Ctrl+C.
+
+| Setting | Usage |
+|---|---|
+| `listen` | Defaults to `127.0.0.1:8080`. Use a literal IP and port. |
+| `certificateFile`, `privateKeyFile` | Required for a bind outside loopback. Use regular PEM files and set the private key to mode `0600`. |
+| `jobsDir` | Dedicated directory for the durable queue. NetState creates it if needed. |
+| `workspaces` | Give each workspace a UUID, name, revision, and manifest path. Change the revision and restart when you update its intent. |
+| `stateDir`, `keyFile` | Set both on a workspace to use its existing observation state for plans. |
+| `labEnrollment` | Optional workspace enrollment for the qualified Linux lab apply and recovery workflow. |
+
+Use YAML or JSON. Relative paths start at the configuration file's directory. While the server owns a configured `stateDir`, local state writes return a busy error. Stop the server to release ownership.
+
+See the [OpenAPI contract](https://github.com/xmahdi1/netstate/blob/main/api/openapi.yaml) for request and response schemas.
 
 ## Choose workspace permissions
 
-The server authenticates the bearer token and checks its roles in the requested workspace. Give a caller only the roles needed there. Workspace creation and service status use separate server-level permissions.
+The server checks the token and its workspace roles. Use `server:read` for service status and driver profiles.
 
 | Workspace role | Access |
 |---|---|
 | Viewer | Read workspace data and run offline validation and compilation. |
-| Planner | View, discover enrolled devices, and create plans. |
+| Planner | View and create plans. |
 | Approver | View and approve exact plans. |
-| Operator | View, discover, apply approved plans, verify and recover runs, and cancel jobs. |
-| Admin | Manage intent and ownership, perform workspace operations, and read the audit trail. |
+| Operator | View, apply approved plans, and plan recovery. |
+| Admin | Use all of the workspace operations above. |
 
 Use the unpadded base64url encoding of 32 random bytes as the bearer token. The server configuration uses the lowercase SHA-256 digest of the original bytes. During rotation, both digests can be assigned briefly to the same identity.
 
@@ -68,16 +121,13 @@ In a successful response, `result.output.previews` contains the vendor configura
 
 | Task | Route after `/api/v1/workspaces/{workspaceId}` |
 |---|---|
-| Save an intent revision | `PUT /intent` with the workspace ETag in `If-Match` |
 | Validate or compile | `POST /validations` or `POST /compilations` |
-| Read devices | `POST /discoveries` with enrolled device names |
-| Adopt observed fields | `POST /adoptions/preview`, then `POST /adoptions` with the exact adoption ID |
+| List inventory | `GET /devices` |
 | Compare with intent | `POST /plans` with saved snapshot IDs |
 | Review and approve | `GET /plans/{planId}`, then `POST /plans/{planId}/approvals` |
 | Apply | `POST /plans/{planId}/applies` with `planId` and `approvalId` |
-| Verify or recover | `POST /runs/{runId}/verifications` or `POST /runs/{runId}/recovery-plans` |
-| Inspect or stop a job | `GET /jobs/{jobId}` or `POST /jobs/{jobId}/cancel` |
-| Read the audit trail | `GET /audit-events` |
+| Plan recovery | `POST /runs/{runId}/recovery-plans` |
+| Inspect a job | `GET /jobs/{jobId}` or `GET /jobs/{jobId}/events` |
 
 ## Review a change
 
@@ -144,9 +194,9 @@ Request bodies are limited to 1 MiB. A job accepts up to 32 targets or 64 saved 
 
 The server queue holds up to 128 waiting jobs. Up to four jobs can run at once, with one active job per workspace. An identical submission can still retrieve its existing job when the queue is full.
 
-Canceling a queued job removes it from dispatch. For running work, the server records the request and lets the worker stop at a safe boundary. On restart, queued work is still eligible. An interrupted apply stays in `needs_intervention` for review.
+Queued work is still eligible after a restart. An interrupted apply stays in `needs_intervention` for review.
 
-The server allows 60 authorized requests per minute per actor and up to 32 active HTTP requests. Device connections use the workspace's server-side enrollment and address allowlist. Keep device addresses and credentials in that enrollment.
+The server allows 60 authorized requests per minute per identity and up to 32 active HTTP requests.
 
 Routed API errors include a stable `code` and a `correlationId` in the [Problem Details format](https://www.rfc-editor.org/rfc/rfc9457.html). The listener can reject malformed HTTP before routing. The job status carries execution outcomes that occur after the server accepts a request.
 

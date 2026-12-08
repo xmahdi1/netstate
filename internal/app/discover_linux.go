@@ -151,6 +151,29 @@ func readLabEnrollment(path string) (labEnrollment, error) {
 	return enrollment, nil
 }
 
+// ValidateLabEnrollment checks a configured enrollment against a prepared
+// workspace. Runtime checks still verify the namespace before accessing it.
+func (p PreparedWorkspace) ValidateLabEnrollment(path string) error {
+	enrollment, err := readLabEnrollment(path)
+	if err != nil {
+		return err
+	}
+	name := string(enrollment.Target.Name)
+	if enrollment.Target.Scope != "" {
+		name = string(enrollment.Target.Scope) + "/" + name
+	}
+	device, err := enrolledLabDevice(p.Intent(), name, enrollment)
+	if err != nil {
+		return err
+	}
+	_, prefixes, err := labScope(device, enrollment)
+	if err != nil {
+		return err
+	}
+	_, err = newLabOpener(device, enrollment, prefixes)
+	return err
+}
+
 func enrolledLabDevice(workspace intent.CanonicalWorkspace, target string, enrollment labEnrollment) (intent.CanonicalDevice, error) {
 	name := string(enrollment.Target.Name)
 	if enrollment.Target.Scope != "" {

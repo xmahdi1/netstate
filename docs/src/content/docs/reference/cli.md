@@ -24,6 +24,7 @@ The examples use the `netstate` executable. If you built it in the repository as
 | `netstate show --id ID FILE` | Verify and display a saved plan. |
 | `netstate show --snapshot ID` | Read a saved observation from existing workspace state. |
 | `netstate history --state-dir DIR --workspace NAME` | List recent execution runs. Add `--run ID` to inspect one run's journal. |
+| `netstate serve --config FILE` | Start the authenticated REST API. See [Start a server](/reference/rest-api/#start-a-server). |
 | `netstate version` | Print the build version. `--version` also works. |
 
 ## Options
@@ -35,7 +36,7 @@ The examples use the `netstate` executable. If you built it in the repository as
 | `--out FILE` | `plan` | Print the preview without saving a file. |
 | `--max-age DURATION` | `plan`, `drift` | `15m` |
 | `--limit N` | `history` | `20` runs per page, up to `100` |
-| `--format human\|json` | All commands above except `schema` and `version` | `human` |
+| `--format human\|json` | All commands above except `schema`, `serve`, and `version` | `human` |
 
 Put flags before positional arguments, for example `netstate init --format json example`. Run `netstate compile --help` for command help.
 

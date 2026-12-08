@@ -13,7 +13,7 @@ import (
 
 const (
 	version = "0.0.0-dev"
-	usage   = "Usage: netstate <init|validate|compile|generate|schema|discover|adopt|plan|show|apply|verify|rollback|reconcile|drift|history|version> [options]\n"
+	usage   = "Usage: netstate <init|validate|compile|generate|schema|discover|adopt|plan|show|apply|verify|rollback|reconcile|drift|history|serve|version> [options]\n"
 
 	exitSuccess  = 0
 	exitFailure  = 1
@@ -68,8 +68,7 @@ func run(ctx context.Context, service app.Service, args []string, stdout, stderr
 	case "rollback", "reconcile":
 		return recoveryCommand(ctx, service, args[0], args[1:], stdout, stderr)
 	case "serve":
-		fmt.Fprintf(stderr, "netstate: command %q is not implemented\n", args[0])
-		return exitUsage
+		return serveCommand(ctx, service, args[1:], stdout, stderr)
 	}
 	fmt.Fprintln(stderr, "netstate: unknown command or unexpected arguments")
 	fmt.Fprint(stderr, usage)

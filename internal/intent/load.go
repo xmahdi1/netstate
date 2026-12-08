@@ -2,6 +2,7 @@ package intent
 
 import (
 	"bytes"
+	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,22 @@ const (
 	maxSourceFiles    = 128
 	maxWorkspaceBytes = 16 << 20
 )
+
+// ReadConfiguration decodes one strict YAML or JSON configuration object.
+func ReadConfiguration(filename string, target any) error {
+	root, err := os.OpenRoot(filepath.Dir(filename))
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	_, err = loadFile(root, filepath.Base(filename), maxFileBytes, false, func(data []byte, _ int) error {
+		if !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
+			return errors.New("expected a configuration object")
+		}
+		return json.Unmarshal(data, target, json.RejectUnknownMembers(true))
+	})
+	return err
+}
 
 type LoadedWorkspace struct {
 	Workspace     Workspace
