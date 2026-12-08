@@ -4,9 +4,12 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"net"
 	"net/http"
 	"net/netip"
 	"time"
+
+	"github.com/xmahdi1/netstate/internal/app"
 )
 
 const defaultListen = "127.0.0.1:8080"
@@ -94,3 +97,48 @@ func (s *Server) ListenAndServe() error {
 }
 
 func (s *Server) Shutdown(ctx context.Context) error { return s.http.Shutdown(ctx) }
+
+func (s *Server) run(ctx context.Context, workers *app.JobWorkers, ready func(string) error) error {
+	var config net.ListenConfig
+	listener, err := config.Listen(ctx, "tcp", s.http.Addr)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	scheme := "http://"
+	if s.http.TLSConfig != nil {
+		scheme = "https://"
+	}
+	if ready != nil {
+		if err := ready(scheme + listener.Addr().String()); err != nil {
+			return err
+		}
+	}
+
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	s.http.BaseContext = func(net.Listener) context.Context { return ctx }
+	httpDone := make(chan error, 1)
+	go func() {
+		var err error
+		if s.http.TLSConfig != nil {
+			err = s.http.ServeTLS(listener, "", "")
+		} else {
+			err = s.http.Serve(listener)
+		}
+		if errors.Is(err, http.ErrServerClosed) {
+			err = nil
+		}
+		httpDone <- err
+		stop()
+	}()
+	workersDone := make(chan error, 1)
+	go func() {
+		workersDone <- workers.Run(ctx)
+		stop()
+	}()
+
+	<-ctx.Done()
+	shutdownErr := s.Shutdown(context.Background())
+	return errors.Join(shutdownErr, <-httpDone, <-workersDone)
+}

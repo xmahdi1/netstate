@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `netstate serve --config FILE` with authenticated routes, TLS for remote binds, and orderly shutdown.
 - Added workspace write ownership for server-managed state.
 - Added REST recovery plans tied to the original run and a separate approval.
 - Added REST dispatch for approved plans in the isolated Linux workflow.

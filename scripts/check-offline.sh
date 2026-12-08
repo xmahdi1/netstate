@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+export NETSTATE_TEST_OFFLINE=1
 
 trace=$(mktemp)
 trap 'rm -- "$trace"' EXIT

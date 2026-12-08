@@ -11,3 +11,7 @@ import (
 func (s Service) Discover(context.Context, DiscoverRequest) (SnapshotView, error) {
 	return SnapshotView{}, state.ErrUnsupportedPlatform
 }
+
+func (p PreparedWorkspace) ValidateLabEnrollment(string) error {
+	return state.ErrUnsupportedPlatform
+}
