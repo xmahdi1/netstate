@@ -57,6 +57,14 @@ func parseLimit(values []string) (int, error) {
 }
 
 func readCursor(r *http.Request, key [32]byte, revision, cursor string, size int) (int, error) {
+	offset, err := readSignedCursor(r, key, revision, cursor)
+	if err != nil || offset >= uint64(size) {
+		return 0, errInvalidPage
+	}
+	return int(offset), nil
+}
+
+func readSignedCursor(r *http.Request, key [32]byte, revision, cursor string) (uint64, error) {
 	const cursorBytes = 8 + sha256.Size
 	if len(cursor) != base64.RawURLEncoding.EncodedLen(cursorBytes) {
 		return 0, errInvalidPage
@@ -66,10 +74,10 @@ func readCursor(r *http.Request, key [32]byte, revision, cursor string, size int
 		return 0, errInvalidPage
 	}
 	offset := binary.BigEndian.Uint64(data)
-	if offset >= uint64(size) || !hmac.Equal(data, signCursor(r, key, revision, offset)) {
+	if !hmac.Equal(data, signCursor(r, key, revision, offset)) {
 		return 0, errInvalidPage
 	}
-	return int(offset), nil
+	return offset, nil
 }
 
 func signCursor(r *http.Request, key [32]byte, revision string, offset uint64) []byte {

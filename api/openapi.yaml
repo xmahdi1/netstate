@@ -2048,6 +2048,7 @@ components:
         planId: {$ref: '#/components/schemas/PlanDigest'}
         jobId: {$ref: '#/components/schemas/OpaqueId'}
         runId: {$ref: '#/components/schemas/RecordId'}
+        approvalId: {$ref: '#/components/schemas/OpaqueId'}
     DriverPage:
       type: object
       required: [items]

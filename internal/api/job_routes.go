@@ -38,6 +38,7 @@ func (s *Server) RegisterJobRoutes(store *state.JobStore) (*app.JobWorkers, erro
 	s.Handle("POST /api/v1/workspaces/{workspaceId}/compilations", WorkspaceRead, routes.workspace(routes.compile))
 	s.Handle("GET /api/v1/workspaces/{workspaceId}/jobs/{jobId}", WorkspaceRead, routes.workspace(routes.getJob))
 	s.Handle("GET /api/v1/workspaces/{workspaceId}/jobs/{jobId}/events", WorkspaceRead, routes.workspace(routes.getJobEvents))
+	s.Handle("GET /api/v1/workspaces/{workspaceId}/audit-events", AuditRead, routes.workspace(routes.listAuditEvents))
 	s.jobRoutes = routes
 	return workers, nil
 }
@@ -63,7 +64,7 @@ func (routes *jobRoutes) submit(w http.ResponseWriter, r *http.Request, workspac
 	}
 	principal, _ := PrincipalFrom(r.Context())
 	request := state.JobSubmission{
-		ID: newCorrelationID(), WorkspaceID: workspace.metadata.ID, Actor: principal.ID(),
+		ID: correlation, WorkspaceID: workspace.metadata.ID, Actor: principal.ID(),
 		Kind: kind, Target: target, IdempotencyKey: keys[0], Digest: digest, Revision: revision, CreatedAt: time.Now(),
 	}
 	job, err := routes.store.Replay(r.Context(), request)

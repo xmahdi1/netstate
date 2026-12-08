@@ -24,7 +24,10 @@ var approvalSchema string
 //go:embed job_migrations/005_recovery_plans.sql
 var recoveryPlanSchema string
 
-var jobMigrations = [...]string{jobSchema, jobOutcomeSchema, planPreviewSchema, approvalSchema, recoveryPlanSchema}
+//go:embed job_migrations/006_audit_events.sql
+var jobAuditSchema string
+
+var jobMigrations = [...]string{jobSchema, jobOutcomeSchema, planPreviewSchema, approvalSchema, recoveryPlanSchema, jobAuditSchema}
 
 func prepareJobSchema(ctx context.Context, db *sql.DB, fresh bool) error {
 	tx, err := db.BeginTx(ctx, nil)
@@ -59,11 +62,25 @@ func prepareJobSchema(ctx context.Context, db *sql.DB, fresh bool) error {
 		if version >= 4 {
 			expected++
 		}
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('job', 'job_event', 'job_approval')").Scan(&tables); err != nil {
+		if version >= 6 {
+			expected++
+		}
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('job', 'job_event', 'job_approval', 'audit_event')").Scan(&tables); err != nil {
 			return err
 		}
 		if tables != expected {
 			return ErrCorrupt
+		}
+		if version >= 6 {
+			var helpers int
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE
+				(type = 'view' AND name = 'job_event_audit') OR
+				(type = 'trigger' AND name IN ('audit_job_transition', 'audit_job_approval'))`).Scan(&helpers); err != nil {
+				return err
+			}
+			if helpers != 3 {
+				return ErrCorrupt
+			}
 		}
 	}
 	if err := checkIntegrity(ctx, tx); err != nil {

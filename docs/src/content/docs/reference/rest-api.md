@@ -190,6 +190,17 @@ curl -i "$api/workspaces/$workspace_id/runs/$run_id/recovery-plans" \
 
 Follow `Location` and review the recovery plan ID in `result.output.id`. Approve that ID and submit it through the apply route. The recovery job records a new run and verifies the restored setting.
 
+## Read workspace audit events
+
+Use a workspace admin token to list approvals and job transitions, newest first.
+
+```sh
+curl -fsS "$api/workspaces/$workspace_id/audit-events?limit=25" \
+  -H "Authorization: Bearer $NETSTATE_ADMIN_TOKEN"
+```
+
+Match a job's events by `jobId`. Apply events include the linked `approvalId`, and the run ID appears once NetState records it. Use `nextCursor` to read older events.
+
 ## Limits and errors
 
 Request bodies are limited to 1 MiB. A job accepts up to 32 targets or 64 saved snapshots. List calls use `limit` (default 25, maximum 100). Pass `nextCursor` as `cursor` to get the next page.

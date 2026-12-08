@@ -35,7 +35,7 @@ func (routes *jobRoutes) applyPlan(w http.ResponseWriter, r *http.Request, works
 	ctx := r.Context()
 	principal, _ := PrincipalFrom(ctx)
 	submission := state.JobSubmission{
-		ID: newCorrelationID(), WorkspaceID: workspace.metadata.ID, Actor: principal.ID(),
+		ID: correlation, WorkspaceID: workspace.metadata.ID, Actor: principal.ID(),
 		Kind: state.JobApply, Target: request.PlanID, IdempotencyKey: keys[0], Digest: digest,
 		Revision: workspace.metadata.Revision, CreatedAt: time.Now(),
 	}

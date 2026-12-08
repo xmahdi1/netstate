@@ -53,7 +53,7 @@ func (routes *jobRoutes) approvePlan(w http.ResponseWriter, r *http.Request, wor
 	}
 	principal, _ := PrincipalFrom(r.Context())
 	submission := state.ApprovalSubmission{
-		Approval: state.JobApproval{ID: newCorrelationID(), WorkspaceID: workspace.metadata.ID, PlanID: planID,
+		Approval: state.JobApproval{ID: correlation, WorkspaceID: workspace.metadata.ID, PlanID: planID,
 			Actor: principal.ID(), AllowHighRisk: highRisk},
 		IdempotencyKey: keys[0], Digest: digest,
 	}
