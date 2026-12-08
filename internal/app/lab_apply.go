@@ -1,12 +1,14 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"time"
 
 	"github.com/xmahdi1/netstate/internal/intent"
 	"github.com/xmahdi1/netstate/internal/planner"
+	"github.com/xmahdi1/netstate/internal/preflight"
 	"github.com/xmahdi1/netstate/internal/state"
 )
 
@@ -25,6 +27,15 @@ type LabApplyRequest struct {
 	SourceArtifact string
 	Confirmed      planner.PlanDigest
 	AllowWrite     bool
+}
+
+// LabExecutionApproval carries the server's durable decision and authorization
+// checks into the shared lab executor.
+type LabExecutionApproval struct {
+	ExpiresAt     time.Time
+	AllowHighRisk bool
+	Authorize     func(context.Context, preflight.Authorization) error
+	RecordRun     func(context.Context, state.RunID) error
 }
 
 type LabRecoveryRequest struct {

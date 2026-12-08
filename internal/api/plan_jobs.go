@@ -50,6 +50,7 @@ func (s *Server) RegisterPlanRoutes(configs []PlanWorkspace) error {
 	s.Handle("POST /api/v1/workspaces/{workspaceId}/plans", PlanCreate, s.readRoutes.workspace(s.jobRoutes.plan))
 	s.Handle("GET /api/v1/workspaces/{workspaceId}/plans/{planId}", WorkspaceRead, s.readRoutes.workspace(s.jobRoutes.getPlan))
 	s.Handle("POST /api/v1/workspaces/{workspaceId}/plans/{planId}/approvals", PlanApprove, s.readRoutes.workspace(s.jobRoutes.approvePlan))
+	s.Handle("POST /api/v1/workspaces/{workspaceId}/plans/{planId}/applies", PlanApply, s.readRoutes.workspace(s.jobRoutes.applyPlan))
 	return nil
 }
 

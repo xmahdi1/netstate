@@ -77,9 +77,11 @@ func TestPlanApprovalRejectsPreviewAndUnauthorizedRequests(t *testing.T) {
 	call(t, server, tokens.approver, path, "approval",
 		fmt.Sprintf(`{"planId":%q,"allowHighRisk":null}`, planID), http.StatusBadRequest)
 	call(t, server, tokens.approver, path, "approval", body, http.StatusUnprocessableEntity)
+	call(t, server, tokens.operator, plans+"/"+planID+"/applies", "apply-preview",
+		fmt.Sprintf(`{"planId":%q,"approvalId":"7c7bf529-360f-4d3e-83c9-000000000001"}`, planID), http.StatusUnprocessableEntity)
 }
 
-func TestIsolatedLinuxPlanApproval(t *testing.T) {
+func TestIsolatedLinuxApprovalAndApply(t *testing.T) {
 	if os.Getenv("NETSTATE_TEST_REST_LAB") != "1" {
 		t.Skip("set NETSTATE_TEST_REST_LAB=1 to run the isolated Linux API lab")
 	}
@@ -89,7 +91,7 @@ func TestIsolatedLinuxPlanApproval(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
-	child := exec.CommandContext(ctx, "unshare", "--net", executable, "-test.run=^TestIsolatedLinuxPlanApprovalChild$", "-test.v")
+	child := exec.CommandContext(ctx, "unshare", "--net", executable, "-test.run=^TestIsolatedLinuxApprovalAndApplyChild$", "-test.v")
 	child.Env = append(os.Environ(), "NETSTATE_TEST_REST_LAB_CHILD=1")
 	output, err := child.CombinedOutput()
 	if err != nil {
@@ -98,7 +100,7 @@ func TestIsolatedLinuxPlanApproval(t *testing.T) {
 	t.Logf("%s", output)
 }
 
-func TestIsolatedLinuxPlanApprovalChild(t *testing.T) {
+func TestIsolatedLinuxApprovalAndApplyChild(t *testing.T) {
 	if os.Getenv("NETSTATE_TEST_REST_LAB_CHILD") != "1" {
 		t.Skip("run by the isolated Linux API lab")
 	}
@@ -189,6 +191,7 @@ func TestIsolatedLinuxPlanApprovalChild(t *testing.T) {
 		len(links) != 1 || links[0].MTU != 1400 {
 		t.Fatalf("approval changed the interface: %+v, %v", links, err)
 	}
+	testApprovedApply(t, fixture, server, tokens, view, approval.ID, ip)
 }
 
 type approvalWorkspace struct {
@@ -254,13 +257,14 @@ func (fixture approvalWorkspace) adopt(t *testing.T, id int64) {
 	writeFixture(t, fixture.directory, "netstate.yaml", strings.Replace(approvalIntent, "    adopt:", "    ownership:", 1))
 }
 
-type approvalTokens struct{ planner, approver string }
+type approvalTokens struct{ planner, approver, operator string }
 
 func (fixture approvalWorkspace) start(t *testing.T) (*api.Server, approvalTokens) {
 	t.Helper()
 	plannerToken, plannerIdentity := testIdentity("planner", api.Planner)
 	approverToken, approverIdentity := testIdentity("approver", api.Approver)
-	auth, err := api.NewAuthorizer([]api.IdentityConfig{plannerIdentity, approverIdentity})
+	operatorToken, operatorIdentity := testIdentity("operator", api.Operator)
+	auth, err := api.NewAuthorizer([]api.IdentityConfig{plannerIdentity, approverIdentity, operatorIdentity})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +296,7 @@ func (fixture approvalWorkspace) start(t *testing.T) (*api.Server, approvalToken
 			t.Error(err)
 		}
 	})
-	return server, approvalTokens{planner: plannerToken, approver: approverToken}
+	return server, approvalTokens{planner: plannerToken, approver: approverToken, operator: operatorToken}
 }
 
 func testIdentity(actor string, role api.Role) (string, api.IdentityConfig) {
@@ -347,25 +351,39 @@ func call(t *testing.T, handler http.Handler, token, path, key, body string, sta
 
 func waitForPlan(t *testing.T, handler http.Handler, token, path string) app.PlanView {
 	t.Helper()
+	return waitForJob[app.PlanView](t, handler, token, path).Result.Output
+}
+
+type jobResponse[T any] struct {
+	State   string
+	RunID   state.RunID
+	Result  struct{ Output T }
+	Problem *struct{ Code string }
+}
+
+func waitForJob[T any](t *testing.T, handler http.Handler, token, path string) jobResponse[T] {
+	t.Helper()
+	return waitForJobState[T](t, handler, token, path, "succeeded")
+}
+
+func waitForJobState[T any](t *testing.T, handler http.Handler, token, path, expected string) jobResponse[T] {
+	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		response := call(t, handler, token, path, "", "", http.StatusOK)
-		var job struct {
-			State  string
-			Result struct{ Output app.PlanView }
-		}
+		var job jobResponse[T]
 		if err := json.Unmarshal(response.Body.Bytes(), &job); err != nil {
 			t.Fatal(err)
 		}
 		switch job.State {
-		case "succeeded":
-			return job.Result.Output
+		case expected:
+			return job
 		case "queued", "running":
 			if time.Now().Before(deadline) {
 				time.Sleep(250 * time.Millisecond)
 				continue
 			}
 		}
-		t.Fatalf("plan job did not succeed: %s", response.Body)
+		t.Fatalf("job did not reach %s: %s", expected, response.Body)
 	}
 }

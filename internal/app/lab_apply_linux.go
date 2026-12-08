@@ -301,14 +301,37 @@ func (s Service) ApplyLab(ctx context.Context, req LabApplyRequest, now time.Tim
 	if err != nil {
 		return LabApplyView{}, err
 	}
+	open := func(ctx context.Context, req PlanningRequest, now time.Time) (*planningState, error) {
+		return openPlanningState(ctx, req, now, state.OpenExisting)
+	}
+	return applyLabReview(ctx, req.LabPlanRequest, view, req.SourceArtifact, now,
+		LabExecutionApproval{ExpiresAt: view.Plan.ExpiresAt, AllowHighRisk: true}, open)
+}
+
+func (p PreparedWorkspace) ApplyApprovedLabPlan(ctx context.Context, req LabPlanRequest, view PlanView,
+	approval LabExecutionApproval, now time.Time) (LabApplyView, error) {
+	if approval.Authorize == nil || approval.RecordRun == nil {
+		return LabApplyView{}, preflight.ErrApproval
+	}
+	open := func(ctx context.Context, req PlanningRequest, now time.Time) (*planningState, error) {
+		return openPlanningWorkspace(ctx, req, now, state.OpenExisting, p.registry, p.workspace.Desired)
+	}
+	return applyLabReview(ctx, req, view, "", now, approval, open)
+}
+
+func applyLabReview(ctx context.Context, req LabPlanRequest, view PlanView, sourcePath string, now time.Time,
+	approval LabExecutionApproval, open func(context.Context, PlanningRequest, time.Time) (*planningState, error)) (LabApplyView, error) {
 	if view.Plan.PreviewOnly {
 		return LabApplyView{}, preflight.ErrPreview
 	}
-	if (view.Plan.Recovery != nil) != (req.SourceArtifact != "") {
+	if (view.Plan.Recovery != nil) != (sourcePath != "") {
 		return LabApplyView{}, fmt.Errorf("%w: recovery requires the original file with --source-plan", preflight.ErrApproval)
 	}
-	if view.Expired || now.Before(view.Plan.CreatedAt) {
+	if view.ID == (planner.PlanDigest{}) || view.Expired || !now.Before(view.Plan.ExpiresAt) || now.Before(view.Plan.CreatedAt) {
 		return LabApplyView{}, planner.ErrStalePlan
+	}
+	if !now.Before(approval.ExpiresAt) || approval.ExpiresAt.After(view.Plan.ExpiresAt) {
+		return LabApplyView{}, preflight.ErrApproval
 	}
 	targets := view.Plan.Binding.Targets
 	if len(targets) != 1 || len(targets[0].Snapshots) != 1 || len(view.Plan.Changes) != 1 {
@@ -316,7 +339,7 @@ func (s Service) ApplyLab(ctx context.Context, req LabApplyRequest, now time.Tim
 	}
 	req.SnapshotIDs = []int64{targets[0].Snapshots[0].ID}
 	req.MaxAge = LabPlanMaxAge
-	loaded, err := openPlanningState(ctx, req.PlanningRequest, now, state.OpenExisting)
+	loaded, err := open(ctx, req.PlanningRequest, now)
 	if err != nil {
 		return LabApplyView{}, err
 	}
@@ -337,7 +360,7 @@ func (s Service) ApplyLab(ctx context.Context, req LabApplyRequest, now time.Tim
 	var native map[planner.Field][]driver.NativeOperation
 	if source := view.Plan.Recovery; source != nil {
 		var recovered execution.RecoveryPlan
-		recovered, err = target.buildRecovery(prepare, loaded, source.Run, req.SourceArtifact, key, view.Plan.CreatedAt, view.Plan.ExpiresAt)
+		recovered, err = target.buildRecovery(prepare, loaded, source.Run, sourcePath, key, view.Plan.CreatedAt, view.Plan.ExpiresAt)
 		artifact, inputs, native = recovered.Artifact, recovered.Inputs, recovered.Native
 	} else {
 		artifact, inputs, native, err = target.buildPlan(prepare, loaded, req.SnapshotIDs, key, view.Plan.CreatedAt, view.Plan.ExpiresAt)
@@ -346,20 +369,37 @@ func (s Service) ApplyLab(ctx context.Context, req LabApplyRequest, now time.Tim
 	if err != nil {
 		return LabApplyView{}, err
 	}
-	if artifact.ID() != req.Confirmed {
+	if artifact.ID() != view.ID {
 		return LabApplyView{}, planner.ErrStalePlan
 	}
-	return runLabApply(ctx, loaded, target, artifact, inputs, native, key, view.Plan)
+	return runLabApply(ctx, loaded, target, artifact, inputs, native, key, view.Plan, approval)
+}
+
+type labApplyAuthorizer struct {
+	target    *labApplyTarget
+	authorize func(context.Context, preflight.Authorization) error
+}
+
+func (a labApplyAuthorizer) Authorize(ctx context.Context, request preflight.Authorization) error {
+	if err := a.target.Authorize(ctx, request); err != nil {
+		return err
+	}
+	if a.authorize != nil {
+		return a.authorize(ctx, request)
+	}
+	return nil
 }
 
 func runLabApply(ctx context.Context, loaded *planningState, target *labApplyTarget, artifact planner.PlanArtifact,
-	inputs planner.PlanInputs, native map[planner.Field][]driver.NativeOperation, key planner.PlanKey, review planner.PlanReview) (LabApplyView, error) {
-	gate, err := preflight.New(loaded.registry, target, target, 10*time.Second)
+	inputs planner.PlanInputs, native map[planner.Field][]driver.NativeOperation, key planner.PlanKey, review planner.PlanReview,
+	decision LabExecutionApproval) (LabApplyView, error) {
+	authorizer := labApplyAuthorizer{target: target, authorize: decision.Authorize}
+	gate, err := preflight.New(loaded.registry, authorizer, target, 10*time.Second)
 	if err != nil {
 		return LabApplyView{}, err
 	}
 	approval, err := gate.Approve(ctx, artifact, preflight.ApprovalRequest{Actor: target.actor, ConfirmedPlanID: artifact.ID(),
-		ExpiresAt: review.ExpiresAt, AllowHighRisk: true})
+		ExpiresAt: decision.ExpiresAt, AllowHighRisk: decision.AllowHighRisk})
 	if err != nil {
 		return LabApplyView{}, err
 	}
@@ -378,7 +418,7 @@ func runLabApply(ctx context.Context, loaded *planningState, target *labApplyTar
 	if err != nil {
 		return LabApplyView{}, err
 	}
-	runner, err := execution.New(gate, loaded.store, target, execution.Options{})
+	runner, err := execution.New(gate, loaded.store, target, execution.Options{RecordRun: decision.RecordRun})
 	if err != nil {
 		return LabApplyView{}, err
 	}
@@ -399,7 +439,7 @@ func runLabApply(ctx context.Context, loaded *planningState, target *labApplyTar
 	defer release()
 	journal, readErr := loaded.store.ExecutionJournal(read, run)
 	if readErr != nil {
-		return LabApplyView{}, errors.Join(err, execution.ErrJournal, readErr)
+		return LabApplyView{}, errors.Join(err, execution.ErrJournal, execution.ErrReobserve, readErr)
 	}
 	return LabApplyView{APIVersion: "netstate.io/apply/v1alpha1", Workspace: loaded.desired.ID.Name, Run: journalHistoryRun(journal)}, err
 }
