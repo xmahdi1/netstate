@@ -123,6 +123,19 @@ An accepted apply binds the approval to one job. If you lose the response, resen
 
 If a write may have run and its result is unknown, the job reports `needs_intervention`. Inspect the run and resolve its outcome before attempting another change. Canceling a job stops future dispatch at safe boundaries. Use a separately approved recovery plan when compensation is available.
 
+## Plan a recovery
+
+For the enrolled Linux lab workflow, save a fresh observation after the original run. Use the run ID, its plan ID, and the new snapshot ID.
+
+```sh
+curl -i "$api/workspaces/$workspace_id/runs/$run_id/recovery-plans" \
+  -H "Authorization: Bearer $NETSTATE_OPERATOR_TOKEN" \
+  -H "Idempotency-Key: recover-transit-1" \
+  --json "{\"planId\":\"$original_plan_id\",\"revision\":\"rev-1\",\"snapshotIds\":[$snapshot_id]}"
+```
+
+Follow `Location` and review the recovery plan ID in `result.output.id`. Approve that ID and submit it through the apply route. The recovery job records a new run and verifies the restored setting.
+
 ## Limits and errors
 
 Request bodies are limited to 1 MiB. A job accepts up to 32 targets or 64 saved snapshots. List calls use `limit` (default 25, maximum 100). Pass `nextCursor` as `cursor` to get the next page.

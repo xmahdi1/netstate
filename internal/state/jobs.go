@@ -247,7 +247,8 @@ func (s *JobStore) PlanPreview(ctx context.Context, workspaceID, id string) (out
 	s.store.mu.RLock()
 	defer s.store.mu.RUnlock()
 	err = s.store.db.QueryRowContext(ctx, `SELECT output, revision FROM job WHERE workspace_id = ? AND plan_id = ?
-		AND kind = 'plan' AND state = 'succeeded' AND plan_id <> '' LIMIT 1`, workspaceID, id).Scan(&output, &revision)
+		AND kind IN ('plan', 'recovery_plan') AND state = 'succeeded' AND plan_id <> '' LIMIT 1`,
+		workspaceID, id).Scan(&output, &revision)
 	return output, revision, classify(err)
 }
 

@@ -28,26 +28,79 @@ func (s Service) PlanLabRecovery(ctx context.Context, req LabRecoveryRequest, pa
 		return PlanView{}, err
 	}
 	defer loaded.close()
-	target, err := newLabApplyTarget(ctx, loaded, req.Enrollment)
+	candidate, err := buildLabRecovery(ctx, loaded, req.LabPlanRequest, req.SourceRun, labPlanFile(req.SourceArtifact), now, loaded.expires)
 	if err != nil {
 		return PlanView{}, err
+	}
+	return savePlanView(ctx, candidate.artifact, path)
+}
+
+func (p PreparedWorkspace) IssueLabRecovery(ctx context.Context, req LabPlanRequest, sourceRun state.RunID, now time.Time) (PlanView, error) {
+	if sourceRun <= 0 || req.RecoverySource == nil || len(req.SnapshotIDs) != 1 {
+		return PlanView{}, ErrLabApplyScope
+	}
+	req.MaxAge = LabPlanMaxAge
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	loaded, err := openPlanningWorkspace(ctx, req.PlanningRequest, now, state.OpenReadOnly, p.registry, p.workspace.Desired)
+	if err != nil {
+		return PlanView{}, err
+	}
+	defer loaded.close()
+	candidate, err := buildLabRecovery(ctx, loaded, req, sourceRun, labPlanFromReview(*req.RecoverySource), now, loaded.expires)
+	if err != nil {
+		return PlanView{}, err
+	}
+	return savePlanView(ctx, candidate.artifact, "")
+}
+
+func buildLabRecovery(ctx context.Context, loaded *planningState, req LabPlanRequest, run state.RunID, source labPlanSource,
+	created, expires time.Time) (labPlanCandidate, error) {
+	target, err := newLabApplyTarget(ctx, loaded, req.Enrollment)
+	if err != nil {
+		return labPlanCandidate{}, err
 	}
 	key := loaded.planKey()
 	defer clear(key[:])
-	recovery, err := target.buildRecovery(ctx, loaded, req.SourceRun, req.SourceArtifact, key, now, loaded.expires)
-	if err != nil {
-		return PlanView{}, err
-	}
-	return savePlanView(ctx, recovery.Artifact, path)
+	recovery, err := target.buildRecovery(ctx, loaded, run, source, key, created, expires)
+	return labPlanCandidate{artifact: recovery.Artifact, registry: loaded.registry, target: target}, err
 }
 
-func (t *labApplyTarget) buildRecovery(ctx context.Context, loaded *planningState, run state.RunID, path string,
+type labPlanSource func(context.Context, planner.PlanDigest) (planner.PlanArtifact, error)
+
+func labPlanFile(path string) labPlanSource {
+	return func(ctx context.Context, expected planner.PlanDigest) (planner.PlanArtifact, error) {
+		return readPlanFile(ctx, path, expected)
+	}
+}
+
+func labPlanFromReview(view PlanView) labPlanSource {
+	return func(ctx context.Context, expected planner.PlanDigest) (planner.PlanArtifact, error) {
+		if err := ctx.Err(); err != nil {
+			return planner.PlanArtifact{}, err
+		}
+		data, err := json.Marshal(struct {
+			ID   planner.PlanDigest `json:"id"`
+			Plan planner.PlanReview `json:"plan"`
+		}{ID: view.ID, Plan: view.Plan})
+		if err != nil {
+			return planner.PlanArtifact{}, err
+		}
+		return planner.OpenPlanArtifact(data, expected)
+	}
+}
+
+func (t *labApplyTarget) buildRecovery(ctx context.Context, loaded *planningState, run state.RunID, read labPlanSource,
 	key planner.PlanKey, created, expires time.Time) (execution.RecoveryPlan, error) {
 	journal, err := loaded.store.ExecutionJournal(ctx, run)
 	if err != nil {
 		return execution.RecoveryPlan{}, err
 	}
-	artifact, review, err := readLabJournalPlan(ctx, path, journal)
+	artifact, err := read(ctx, planner.PlanDigest(journal.Plan))
+	if err != nil {
+		return execution.RecoveryPlan{}, err
+	}
+	review, err := labJournalReview(artifact, journal)
 	if err != nil || review.Recovery != nil || review.Changes[0].Field != t.field {
 		return execution.RecoveryPlan{}, errors.Join(planner.ErrPlanMismatch, err)
 	}
@@ -76,20 +129,25 @@ func readLabJournalPlan(ctx context.Context, path string, journal state.Executio
 	if err != nil {
 		return planner.PlanArtifact{}, planner.PlanReview{}, err
 	}
+	review, err := labJournalReview(artifact, journal)
+	return artifact, review, err
+}
+
+func labJournalReview(artifact planner.PlanArtifact, journal state.ExecutionJournal) (planner.PlanReview, error) {
 	review, err := artifact.Review()
 	if err != nil {
-		return planner.PlanArtifact{}, planner.PlanReview{}, err
+		return planner.PlanReview{}, err
 	}
 	if review.PreviewOnly || len(review.Changes) != 1 || len(review.Binding.Targets) != 1 ||
 		len(review.Binding.Targets[0].Snapshots) != 1 {
-		return planner.PlanArtifact{}, planner.PlanReview{}, ErrLabApplyScope
+		return planner.PlanReview{}, ErrLabApplyScope
 	}
 	change := review.Changes[0]
 	if change.Resource.Kind != intent.InterfaceKind || change.Name != "mtu" || change.Kind != driver.ChangeUpdate || len(change.Native) != 1 ||
 		(review.Recovery == nil && journal.RecoveryOf != 0) || (review.Recovery != nil && review.Recovery.Run != journal.RecoveryOf) {
-		return planner.PlanArtifact{}, planner.PlanReview{}, planner.ErrPlanMismatch
+		return planner.PlanReview{}, planner.ErrPlanMismatch
 	}
-	return artifact, review, nil
+	return review, nil
 }
 
 func archiveLabInputs(review planner.PlanReview, desired intent.CanonicalWorkspace) planner.PlanInputs {

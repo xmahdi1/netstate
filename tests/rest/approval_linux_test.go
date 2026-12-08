@@ -91,17 +91,22 @@ func TestIsolatedLinuxApprovalAndApply(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
-	child := exec.CommandContext(ctx, "unshare", "--net", executable, "-test.run=^TestIsolatedLinuxApprovalAndApplyChild$", "-test.v")
-	child.Env = append(os.Environ(), "NETSTATE_TEST_REST_LAB_CHILD=1")
-	output, err := child.CombinedOutput()
-	if err != nil {
-		t.Fatalf("isolated API lab: %v\n%s", err, output)
+	for _, scenario := range []string{"apply", "recovery"} {
+		t.Run(scenario, func(t *testing.T) {
+			child := exec.CommandContext(ctx, "unshare", "--net", executable, "-test.run=^TestIsolatedLinuxApprovalAndApplyChild$", "-test.v")
+			child.Env = append(os.Environ(), "NETSTATE_TEST_REST_LAB_CHILD="+scenario)
+			output, err := child.CombinedOutput()
+			if err != nil {
+				t.Fatalf("isolated API lab: %v\n%s", err, output)
+			}
+			t.Logf("%s", output)
+		})
 	}
-	t.Logf("%s", output)
 }
 
 func TestIsolatedLinuxApprovalAndApplyChild(t *testing.T) {
-	if os.Getenv("NETSTATE_TEST_REST_LAB_CHILD") != "1" {
+	scenario := os.Getenv("NETSTATE_TEST_REST_LAB_CHILD")
+	if scenario != "apply" && scenario != "recovery" {
 		t.Skip("run by the isolated Linux API lab")
 	}
 	current, err := os.Stat("/proc/self/ns/net")
@@ -191,7 +196,12 @@ func TestIsolatedLinuxApprovalAndApplyChild(t *testing.T) {
 		len(links) != 1 || links[0].MTU != 1400 {
 		t.Fatalf("approval changed the interface: %+v, %v", links, err)
 	}
-	testApprovedApply(t, fixture, server, tokens, view, approval.ID, ip)
+	run := testApprovedApply(t, fixture, server, tokens, view, approval.ID, ip)
+	if scenario == "recovery" {
+		testApprovedRecovery(t, fixture, server, tokens, run, snapshot.ID, approval.ID, ip)
+		return
+	}
+	testStaleApply(t, server, tokens, view.Plan.Binding.Targets[0].Snapshots[0].ID, ip)
 }
 
 type approvalWorkspace struct {

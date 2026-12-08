@@ -21,7 +21,10 @@ var planPreviewSchema string
 //go:embed job_migrations/004_job_approvals.sql
 var approvalSchema string
 
-var jobMigrations = [...]string{jobSchema, jobOutcomeSchema, planPreviewSchema, approvalSchema}
+//go:embed job_migrations/005_recovery_plans.sql
+var recoveryPlanSchema string
+
+var jobMigrations = [...]string{jobSchema, jobOutcomeSchema, planPreviewSchema, approvalSchema, recoveryPlanSchema}
 
 func prepareJobSchema(ctx context.Context, db *sql.DB, fresh bool) error {
 	tx, err := db.BeginTx(ctx, nil)

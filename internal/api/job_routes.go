@@ -54,7 +54,7 @@ func decodeJobRequest(w http.ResponseWriter, r *http.Request, request any) ([32]
 }
 
 func (routes *jobRoutes) submit(w http.ResponseWriter, r *http.Request, workspace workspaceView,
-	kind state.JobKind, revision string, digest [32]byte, prepare func() (any, error)) {
+	kind state.JobKind, target, revision string, digest [32]byte, prepare func() (any, error)) {
 	correlation := CorrelationID(r.Context())
 	keys := r.Header.Values("Idempotency-Key")
 	if len(keys) != 1 || !idempotencyKeyPattern.MatchString(keys[0]) || !revisionPattern.MatchString(revision) {
@@ -64,7 +64,7 @@ func (routes *jobRoutes) submit(w http.ResponseWriter, r *http.Request, workspac
 	principal, _ := PrincipalFrom(r.Context())
 	request := state.JobSubmission{
 		ID: newCorrelationID(), WorkspaceID: workspace.metadata.ID, Actor: principal.ID(),
-		Kind: kind, IdempotencyKey: keys[0], Digest: digest, Revision: revision, CreatedAt: time.Now(),
+		Kind: kind, Target: target, IdempotencyKey: keys[0], Digest: digest, Revision: revision, CreatedAt: time.Now(),
 	}
 	job, err := routes.store.Replay(r.Context(), request)
 	switch {
@@ -115,6 +115,8 @@ func (routes *jobRoutes) runJob(ctx context.Context, work state.JobWork) (state.
 		permission = PlanCreate
 	case state.JobApply:
 		permission = PlanApply
+	case state.JobRecoveryPlan:
+		permission = RunRecover
 	default:
 		return state.JobOutcome{State: state.JobFailed, ProblemCode: "internal_error"}, nil
 	}
@@ -128,6 +130,8 @@ func (routes *jobRoutes) runJob(ctx context.Context, work state.JobWork) (state.
 	switch work.Kind {
 	case state.JobApply:
 		return routes.runApply(ctx, work, workspace)
+	case state.JobRecoveryPlan:
+		return routes.runRecoveryPlan(ctx, work, workspace)
 	case state.JobPlan:
 		return routes.runPlan(ctx, work, workspace)
 	default:

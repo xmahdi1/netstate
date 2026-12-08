@@ -18,7 +18,8 @@ var ErrLabApplyScope = errors.New("lab apply requires one enrolled Linux interfa
 
 type LabPlanRequest struct {
 	PlanningRequest
-	Enrollment string
+	Enrollment     string
+	RecoverySource *PlanView
 }
 
 type LabApplyRequest struct {
