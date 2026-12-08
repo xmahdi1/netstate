@@ -163,7 +163,7 @@ func viewJob(ctx context.Context, job state.Job) jobView {
 
 func jobProblemStatus(code string) int {
 	switch code {
-	case "forbidden":
+	case "forbidden", "approval_required":
 		return http.StatusForbidden
 	case "not_found":
 		return http.StatusNotFound

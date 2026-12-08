@@ -99,6 +99,23 @@ func (s *JobStore) Close() error { return s.store.Close() }
 // Enqueue returns the existing job on an exact replay, even when the queue is
 // full. New jobs and their first event are committed together.
 func (s *JobStore) Enqueue(ctx context.Context, request JobSubmission) (Job, error) {
+	if request.Kind == JobApply {
+		return Job{}, ErrJobApprovalRequired
+	}
+	return s.enqueue(ctx, request, ApplyApproval{})
+}
+
+// EnqueueApply consumes an exact approval in the transaction that creates the
+// job. A rejected or rolled-back admission leaves the approval available.
+func (s *JobStore) EnqueueApply(ctx context.Context, request JobSubmission, approval ApplyApproval) (Job, error) {
+	if request.Kind != JobApply || !validJobUUID(approval.ID) ||
+		!planIDPattern.MatchString(request.Target) || !planIDPattern.MatchString(approval.PolicyDigest) {
+		return Job{}, ErrInvalidRecord
+	}
+	return s.enqueue(ctx, request, approval)
+}
+
+func (s *JobStore) enqueue(ctx context.Context, request JobSubmission, approval ApplyApproval) (Job, error) {
 	at, err := timestamp(request.CreatedAt)
 	if err != nil || !request.valid() {
 		return Job{}, ErrInvalidRecord
@@ -108,6 +125,15 @@ func (s *JobStore) Enqueue(ctx context.Context, request JobSubmission) (Job, err
 		existing, err := replayJob(ctx, w.tx, request)
 		switch {
 		case err == nil:
+			if approval.ID != "" {
+				record, err := w.approval(request.WorkspaceID, approval.ID)
+				if err != nil {
+					return err
+				}
+				if record.JobID != existing.ID {
+					return ErrJobApprovalConflict
+				}
+			}
 			result = existing
 			return nil
 		case !errors.Is(err, ErrNotFound):
@@ -126,6 +152,11 @@ func (s *JobStore) Enqueue(ctx context.Context, request JobSubmission) (Job, err
 			request.Kind, request.Target, request.IdempotencyKey, request.Digest[:], []byte(request.Payload), request.Revision,
 			JobQueued, at, at); err != nil {
 			return err
+		}
+		if approval.ID != "" {
+			if err := w.bindApproval(request, approval); err != nil {
+				return err
+			}
 		}
 		if _, err := w.tx.ExecContext(ctx, "INSERT INTO job_event (job_id, sequence, time, state) VALUES (?, 1, ?, ?)",
 			request.ID, at, JobQueued); err != nil {
@@ -149,9 +180,11 @@ func (s *JobStore) Replay(ctx context.Context, request JobSubmission) (Job, erro
 	return replayJob(ctx, s.store.db, request)
 }
 
-func replayJob(ctx context.Context, db interface {
+type jobQueryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, request JobSubmission) (Job, error) {
+}
+
+func replayJob(ctx context.Context, db jobQueryer, request JobSubmission) (Job, error) {
 	var digest []byte
 	row := db.QueryRowContext(ctx, `SELECT `+jobColumns+`, request_digest FROM job
 		WHERE workspace_id = ? AND actor = ? AND kind = ? AND target = ? AND idempotency_key = ?`,

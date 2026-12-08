@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,6 +30,23 @@ func TestJobWorkersCancelBeforeDispatchAndPreserveUnknownApply(t *testing.T) {
 		request.WorkspaceID, request.Actor, request.Revision = workspaceID, "operator", "rev-1"
 		request.IdempotencyKey = fmt.Sprintf("submit-%d", i)
 		request.Digest, request.Payload, request.CreatedAt = sha256.Sum256(payload), payload, time.Now()
+		if request.Kind == state.JobApply {
+			request.Target = strings.Repeat("a", 64)
+			approval := state.JobApproval{
+				ID: "adb997bb-f01e-42d7-99d1-1b4e706d244b", WorkspaceID: workspaceID,
+				PlanID: request.Target, PolicyDigest: strings.Repeat("b", 64), Actor: "approver",
+				IssuedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(time.Minute),
+			}
+			if _, err := store.RecordApproval(t.Context(), state.ApprovalSubmission{
+				Approval: approval, IdempotencyKey: "approval", Digest: sha256.Sum256([]byte("fixture approval")),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.EnqueueApply(t.Context(), *request, state.ApplyApproval{ID: approval.ID, PolicyDigest: approval.PolicyDigest}); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
 		if _, err := store.Enqueue(t.Context(), *request); err != nil {
 			t.Fatal(err)
 		}

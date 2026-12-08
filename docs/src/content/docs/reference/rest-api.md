@@ -99,6 +99,8 @@ This route currently supports preview mode. The server needs access to the works
 
 Check the target, changes, and blockers in the saved plan. A preview has no write authority. Approval records the exact plan ID, and high-risk changes require explicit opt-in. Applying the plan needs a valid approval and a separate apply permission. NetState rechecks the approved state before dispatching.
 
+An accepted apply binds the approval to one job. If you lose the response, resend the same request with the same idempotency key to find that job. For another attempt, prepare and approve a new plan.
+
 If a write may have run and its result is unknown, the job reports `needs_intervention`. Inspect the run and resolve its outcome before attempting another change. Canceling a job stops future dispatch at safe boundaries. Use a separately approved recovery plan when compensation is available.
 
 ## Limits and errors

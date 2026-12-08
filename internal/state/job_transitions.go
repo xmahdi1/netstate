@@ -33,6 +33,10 @@ func (s *JobStore) ClaimJob(ctx context.Context) (JobWork, error) {
 		var payload []byte
 		row := w.tx.QueryRowContext(ctx, `SELECT `+jobColumns+`, actor, target, payload FROM job AS candidate
 			WHERE state = 'queued'
+			AND (kind <> 'apply' OR EXISTS (
+				SELECT 1 FROM job_approval AS approval
+				WHERE approval.job_id = candidate.id AND approval.workspace_id = candidate.workspace_id
+			))
 			AND (SELECT count(*) FROM job WHERE state IN ('running', 'cancel_requested')) < ?
 			AND NOT EXISTS (
 				SELECT 1 FROM job AS active WHERE active.workspace_id = candidate.workspace_id
@@ -117,7 +121,7 @@ func (outcome JobOutcome) valid() bool {
 		return outcome.ProblemCode == "outcome_unknown" || outcome.ProblemCode == "recovery_required"
 	case JobFailed:
 		switch outcome.ProblemCode {
-		case "forbidden", "not_found", "revision_conflict", "plan_stale", "approval_conflict", "workspace_locked",
+		case "forbidden", "not_found", "revision_conflict", "plan_stale", "approval_required", "approval_conflict", "workspace_locked",
 			"invalid_intent", "unsupported_feature", "transport_unavailable", "internal_error", "apply_failed",
 			"verification_failed", "job_timed_out":
 			return true
@@ -157,7 +161,11 @@ func transitionJob(w *Write, job Job, outcome JobOutcome) (Job, error) {
 }
 
 func recoverInterruptedJobs(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, "SELECT "+jobColumns+" FROM job WHERE state IN ('running', 'cancel_requested')")
+	rows, err := tx.QueryContext(ctx, `SELECT `+jobColumns+` FROM job
+		WHERE state IN ('running', 'cancel_requested')
+		OR (kind = 'apply' AND state = 'queued' AND NOT EXISTS (
+			SELECT 1 FROM job_approval WHERE job_approval.job_id = job.id AND job_approval.workspace_id = job.workspace_id
+		))`)
 	if err != nil {
 		return err
 	}
@@ -178,7 +186,11 @@ func recoverInterruptedJobs(ctx context.Context, tx *sql.Tx) error {
 	}
 	w := Write{tx: tx, ctx: ctx}
 	for _, job := range jobs {
-		if _, err := transitionJob(&w, job, job.Kind.InterruptedOutcome()); err != nil {
+		outcome := job.Kind.InterruptedOutcome()
+		if job.State == JobQueued {
+			outcome = JobOutcome{State: JobFailed, ProblemCode: "approval_required"}
+		}
+		if _, err := transitionJob(&w, job, outcome); err != nil {
 			return err
 		}
 	}
