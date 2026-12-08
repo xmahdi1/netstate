@@ -37,11 +37,12 @@ var (
 
 // Store holds the single writer lock for its workspace directory until Close.
 type Store struct {
-	mu        sync.RWMutex
-	directory *os.File
-	db        *sql.DB
-	workspace intent.Name
-	readOnly  bool
+	mu            sync.RWMutex
+	directory     *os.File
+	db            *sql.DB
+	workspace     intent.Name
+	readOnly      bool
+	releaseWriter func() error
 }
 
 // Open creates or opens a state directory under a trusted local parent. The
@@ -68,7 +69,7 @@ func openStore(ctx context.Context, path string, workspace intent.Name, readOnly
 	if !workspace.Valid() {
 		return nil, ErrInvalidRecord
 	}
-	store, err := openLockedDatabase(ctx, path, readOnly, create, func(ctx context.Context, db *sql.DB, fresh bool) error {
+	store, err := openLockedDatabase(ctx, path, readOnly, create, !readOnly, func(ctx context.Context, db *sql.DB, fresh bool) error {
 		return prepareSchema(ctx, db, workspace, fresh, readOnly)
 	})
 	if err != nil {
@@ -80,7 +81,7 @@ func openStore(ctx context.Context, path string, workspace intent.Name, readOnly
 
 type prepareDatabase func(context.Context, *sql.DB, bool) error
 
-func openLockedDatabase(ctx context.Context, path string, readOnly, create bool, prepare prepareDatabase) (*Store, error) {
+func openLockedDatabase(ctx context.Context, path string, readOnly, create, reserveWriter bool, prepare prepareDatabase) (*Store, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -95,12 +96,20 @@ func openLockedDatabase(ctx context.Context, path string, readOnly, create bool,
 	if err != nil {
 		return nil, fmt.Errorf("open workspace state directory: %w", err)
 	}
+	var releaseWriter func() error
+	if reserveWriter {
+		releaseWriter, err = workspaceWriter(ctx, directory)
+		if err != nil {
+			directory.Close()
+			return nil, fmt.Errorf("reserve workspace writer: %w", err)
+		}
+	}
 	db, err := openDatabase(ctx, directory, readOnly, create, prepare)
 	if err != nil {
-		directory.Close()
+		_ = releaseStateDirectory(directory, releaseWriter)
 		return nil, fmt.Errorf("open workspace state: %w", classify(err))
 	}
-	return &Store{directory: directory, db: db, readOnly: readOnly}, nil
+	return &Store{directory: directory, db: db, readOnly: readOnly, releaseWriter: releaseWriter}, nil
 }
 
 func openDatabase(ctx context.Context, directory *os.File, readOnly, create bool, prepare prepareDatabase) (*sql.DB, error) {
@@ -182,7 +191,7 @@ func (s *Store) Close() error {
 	if s.directory == nil {
 		return nil
 	}
-	err := errors.Join(s.db.Close(), s.directory.Close())
+	err := errors.Join(s.db.Close(), releaseStateDirectory(s.directory, s.releaseWriter))
 	s.directory = nil
 	return err
 }
