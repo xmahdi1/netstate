@@ -45,6 +45,36 @@ func checkAndLockDirectory(fd int) error {
 	return err
 }
 
+func lockWorkspaceWriter(directory *os.File) (*os.File, error) {
+	const name = ".writer.lock"
+	fd, err := unix.Openat(int(directory.Fd()), name,
+		unix.O_RDWR|unix.O_CREAT|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0600)
+	if errors.Is(err, unix.ELOOP) {
+		return nil, ErrUnsafeLocation
+	}
+	if err != nil {
+		return nil, err
+	}
+	var stat unix.Stat_t
+	if err := unix.Fstat(fd, &stat); err != nil {
+		unix.Close(fd)
+		return nil, err
+	}
+	if stat.Mode&unix.S_IFMT != unix.S_IFREG || stat.Mode&07777 != 0600 ||
+		stat.Nlink != 1 || stat.Uid != uint32(os.Geteuid()) {
+		unix.Close(fd)
+		return nil, ErrUnsafeLocation
+	}
+	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		unix.Close(fd)
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			return nil, ErrBusy
+		}
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), filepath.Join(directory.Name(), name)), nil
+}
+
 // Inspect paths before SQLite can follow a link or open a special file.
 func checkDatabaseFiles(directory *os.File) (bool, error) {
 	databaseExists := false

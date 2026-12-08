@@ -7,6 +7,8 @@ The [OpenAPI contract](https://github.com/xmahdi1/netstate/blob/main/api/openapi
 
 The listener defaults to `127.0.0.1:8080`. Use an IP address and port for the bind address. A non-loopback listener requires a TLS certificate and private key.
 
+A server can reserve write access to its workspace state. While it owns that state, use the API for changes. Local read-only inspection is available between server operations.
+
 ## Choose workspace permissions
 
 The server authenticates the bearer token and checks its roles in the requested workspace. Give a caller only the roles needed there. Workspace creation and service status use separate server-level permissions.

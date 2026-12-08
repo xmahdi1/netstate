@@ -87,7 +87,7 @@ type JobStore struct {
 }
 
 func OpenJobStore(ctx context.Context, path string) (*JobStore, error) {
-	store, err := openLockedDatabase(ctx, path, false, true, prepareJobSchema)
+	store, err := openLockedDatabase(ctx, path, false, true, false, prepareJobSchema)
 	if err != nil {
 		return nil, err
 	}
