@@ -77,7 +77,7 @@ func TestInvalidServerConfiguration(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(fixture.directory, "server.yaml")
 			writeFile(t, path, []byte(config))
-			err := api.Serve(t.Context(), fixture.service, path, func(string) error {
+			err := api.Serve(t.Context(), fixture.service, path, nil, func(string) error {
 				t.Error("invalid configuration reached the listener")
 				return errors.New("stop")
 			})
@@ -117,7 +117,7 @@ func TestServeAuthenticatesAndReleasesState(t *testing.T) {
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		serveErr = api.Serve(ctx, fixture.service, path, func(url string) error {
+		serveErr = api.Serve(ctx, fixture.service, path, nil, func(url string) error {
 			ready <- url
 			return nil
 		})

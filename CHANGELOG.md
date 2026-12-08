@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added redacted authorization logs matched to REST errors by correlation ID.
 - Added workspace audit events for approvals and job transitions.
 - Added remote CLI commands for authenticated server workspaces, plans, approvals, and jobs.
 - Added `netstate serve --config FILE` with authenticated routes, TLS for remote binds, and orderly shutdown.

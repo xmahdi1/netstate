@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/xmahdi1/netstate/internal/compiler"
@@ -16,6 +17,8 @@ type requestIdentity struct {
 	principal     Principal
 	correlationID string
 	workspace     string
+	action        string
+	logger        *slog.Logger
 }
 
 func PrincipalFrom(ctx context.Context) (Principal, bool) {
@@ -36,7 +39,7 @@ func (a *Authorizer) Require(permission Permission, next http.Handler) http.Hand
 			return workspace == "" && p.Allows(permission, "")
 		}
 		return workspace != "" && p.Allows(permission, workspace)
-	}, !isGlobal(permission))
+	}, !isGlobal(permission), string(permission))
 }
 
 // RequireWorkspaceList protects the workspace collection. The handler uses
@@ -44,34 +47,60 @@ func (a *Authorizer) Require(permission Permission, next http.Handler) http.Hand
 func (a *Authorizer) RequireWorkspaceList(next http.Handler) http.Handler {
 	return a.protect(next, func(p Principal, r *http.Request) bool {
 		return r.PathValue("workspaceId") == "" && len(p.workspaces) != 0
-	}, false)
+	}, false, "workspace:list")
 }
 
-func (a *Authorizer) protect(next http.Handler, allowed func(Principal, *http.Request) bool, workspaceRoute bool) http.Handler {
+func (a *Authorizer) protect(next http.Handler, allowed func(Principal, *http.Request) bool, workspaceRoute bool, action string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		correlation := newCorrelationID()
 		principal, ok := a.authenticate(r.Header)
+		identity := requestIdentity{
+			principal: principal, correlationID: newCorrelationID(), workspace: r.PathValue("workspaceId"),
+			action: action, logger: a.logger,
+		}
 		if !ok {
 			w.Header().Set("WWW-Authenticate", "Bearer")
-			writeProblem(w, correlation, http.StatusUnauthorized, "unauthenticated")
+			identity.deny(w, r.Context(), http.StatusUnauthorized, "unauthenticated")
 			return
 		}
-		if workspaceRoute && !principal.Allows(WorkspaceRead, r.PathValue("workspaceId")) {
-			writeProblem(w, correlation, http.StatusNotFound, "not_found")
+		if workspaceRoute && !principal.Allows(WorkspaceRead, identity.workspace) {
+			identity.deny(w, r.Context(), http.StatusNotFound, "not_found")
 			return
 		}
 		if !allowed(principal, r) {
-			writeProblem(w, correlation, http.StatusForbidden, "forbidden")
+			identity.deny(w, r.Context(), http.StatusForbidden, "forbidden")
 			return
 		}
-		ctx := context.WithValue(r.Context(), requestKey{}, requestIdentity{
-			principal: principal, correlationID: correlation, workspace: r.PathValue("workspaceId"),
-		})
+		ctx := context.WithValue(r.Context(), requestKey{}, identity)
 		safe := r.Clone(ctx)
 		safe.Header.Del("Authorization")
 		next.ServeHTTP(w, safe)
 	})
+}
+
+func (identity requestIdentity) deny(w http.ResponseWriter, ctx context.Context, status int, code string) {
+	if identity.logger != nil {
+		attributes := []slog.Attr{
+			slog.String("correlationId", identity.correlationID),
+			slog.String("action", identity.action),
+			slog.String("outcome", "denied"),
+			slog.Int("status", status),
+			slog.String("code", code),
+		}
+		if identity.principal.ID() != "" {
+			attributes = append(attributes, slog.String("actor", identity.principal.ID()))
+		}
+		if validWorkspaceID(identity.workspace) && identity.principal.Allows(WorkspaceRead, identity.workspace) {
+			attributes = append(attributes, slog.String("workspaceId", identity.workspace))
+		}
+		identity.logger.LogAttrs(ctx, slog.LevelWarn, "request denied", attributes...)
+	}
+	writeProblem(w, identity.correlationID, status, code)
+}
+
+func writeDenial(w http.ResponseWriter, r *http.Request, status int, code string) {
+	identity, _ := r.Context().Value(requestKey{}).(requestIdentity)
+	identity.deny(w, r.Context(), status, code)
 }
 
 type problem struct {

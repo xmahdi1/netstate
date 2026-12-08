@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
@@ -104,6 +105,7 @@ type credential struct {
 // Authorizer is built from trusted identity configuration at startup.
 type Authorizer struct {
 	credentials []credential
+	logger      *slog.Logger
 }
 
 func NewAuthorizer(identities []IdentityConfig) (*Authorizer, error) {

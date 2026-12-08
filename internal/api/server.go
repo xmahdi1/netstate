@@ -1,9 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
+	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -21,6 +24,7 @@ type ServerConfig struct {
 	Listen          string
 	CertificateFile string
 	PrivateKeyFile  string
+	Logger          *slog.Logger
 }
 
 // Server routes through the API authorizer and request limits.
@@ -59,7 +63,25 @@ func NewServer(config ServerConfig, authorizer *Authorizer) (*Server, error) {
 		IdleTimeout:       time.Minute,
 		MaxHeaderBytes:    16 << 10,
 	}
-	return &Server{http: server, mux: mux, authorizer: authorizer, limits: newRequestLimits()}, nil
+	if config.Logger != nil {
+		server.ErrorLog = log.New(serverErrorLog{config.Logger}, "", 0)
+	}
+	auth := *authorizer
+	auth.logger = config.Logger
+	return &Server{http: server, mux: mux, authorizer: &auth, limits: newRequestLimits()}, nil
+}
+
+// serverErrorLog keeps net/http details such as panic text and peer addresses
+// out of operator logs. Route denials are logged with their own correlation ID.
+type serverErrorLog struct{ logger *slog.Logger }
+
+func (l serverErrorLog) Write(message []byte) (int, error) {
+	stage := "request"
+	if bytes.HasPrefix(message, []byte("http: TLS handshake error")) {
+		stage = "tls_handshake"
+	}
+	l.logger.Warn("HTTP server error", "stage", stage)
+	return len(message), nil
 }
 
 func listenerTLS(config ServerConfig, loopback bool) (*tls.Config, error) {

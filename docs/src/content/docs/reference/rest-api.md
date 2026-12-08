@@ -201,6 +201,15 @@ curl -fsS "$api/workspaces/$workspace_id/audit-events?limit=25" \
 
 Match a job's events by `jobId`. Apply events include the linked `approvalId`, and the run ID appears once NetState records it. Use `nextCursor` to read older events.
 
+Authorization denials are written as JSON to the server's standard error. Use the response's `correlationId` to find the corresponding entry. Logs include the permission checked and the response code. The actor and workspace appear when the request establishes them.
+
+```sh
+umask 077
+netstate serve --config server.yaml 2>> server.log
+# In another shell, replace CORRELATION_ID with the value from the response.
+jq --arg id CORRELATION_ID 'select(.correlationId == $id)' server.log
+```
+
 ## Limits and errors
 
 Request bodies are limited to 1 MiB. A job accepts up to 32 targets or 64 saved snapshots. List calls use `limit` (default 25, maximum 100). Pass `nextCursor` as `cursor` to get the next page.
