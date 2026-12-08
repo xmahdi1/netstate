@@ -18,7 +18,10 @@ var jobOutcomeSchema string
 //go:embed job_migrations/003_plan_previews.sql
 var planPreviewSchema string
 
-var jobMigrations = [...]string{jobSchema, jobOutcomeSchema, planPreviewSchema}
+//go:embed job_migrations/004_job_approvals.sql
+var approvalSchema string
+
+var jobMigrations = [...]string{jobSchema, jobOutcomeSchema, planPreviewSchema, approvalSchema}
 
 func prepareJobSchema(ctx context.Context, db *sql.DB, fresh bool) error {
 	tx, err := db.BeginTx(ctx, nil)
@@ -49,10 +52,14 @@ func prepareJobSchema(ctx context.Context, db *sql.DB, fresh bool) error {
 			return fmt.Errorf("%w: job schema %d", ErrUnsupportedVersion, version)
 		}
 		var tables int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('job', 'job_event')").Scan(&tables); err != nil {
+		expected := 2
+		if version >= 4 {
+			expected++
+		}
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('job', 'job_event', 'job_approval')").Scan(&tables); err != nil {
 			return err
 		}
-		if tables != 2 {
+		if tables != expected {
 			return ErrCorrupt
 		}
 	}

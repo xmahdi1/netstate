@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added durable plan approval records and one-time apply job binding.
 - Added REST plan previews from saved observations and immutable plan lookup.
 - Added REST submission and results for offline compilation jobs.
 - Added bounded REST job workers with cancellation and restart recovery.
