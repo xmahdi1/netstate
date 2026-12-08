@@ -62,6 +62,8 @@ Use YAML or JSON. Relative paths start at the configuration file's directory. Wh
 
 See the [OpenAPI contract](https://github.com/xmahdi1/netstate/blob/main/api/openapi.yaml) for request and response schemas.
 
+Use the [remote CLI](/reference/cli/#use-a-remote-workspace) to call the same API from another shell or computer.
+
 ## Choose workspace permissions
 
 The server checks the token and its workspace roles. Use `server:read` for service status and driver profiles.

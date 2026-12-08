@@ -13,7 +13,8 @@ import (
 
 const (
 	version = "0.0.0-dev"
-	usage   = "Usage: netstate <init|validate|compile|generate|schema|discover|adopt|plan|show|apply|verify|rollback|reconcile|drift|history|serve|version> [options]\n"
+	usage   = "Usage: netstate <init|validate|compile|generate|schema|discover|adopt|plan|show|apply|verify|rollback|reconcile|drift|history|serve|version> [options]\n" +
+		remoteUsage + "\n"
 
 	exitSuccess  = 0
 	exitFailure  = 1
@@ -47,6 +48,9 @@ func run(ctx context.Context, service app.Service, args []string, stdout, stderr
 			fmt.Fprintln(stdout, "netstate", value)
 			return exitSuccess
 		}
+	}
+	if isRemoteFlag(args[0]) {
+		return remoteCommand(ctx, args, stdout, stderr)
 	}
 	switch args[0] {
 	case "init", "validate", "compile", "generate", "schema":
