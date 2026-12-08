@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added REST approval for exact qualified plans in the isolated Linux workflow.
 - Added durable plan approval records and one-time apply job binding.
 - Added REST plan previews from saved observations and immutable plan lookup.
 - Added REST submission and results for offline compilation jobs.

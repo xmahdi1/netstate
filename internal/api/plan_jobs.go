@@ -12,14 +12,16 @@ import (
 
 	"github.com/xmahdi1/netstate/internal/app"
 	"github.com/xmahdi1/netstate/internal/planner"
+	"github.com/xmahdi1/netstate/internal/preflight"
 	"github.com/xmahdi1/netstate/internal/state"
 )
 
 // PlanWorkspace binds stored observations and their key to one workspace.
 type PlanWorkspace struct {
-	WorkspaceID string
-	StateDir    string
-	KeyFile     string
+	WorkspaceID   string
+	StateDir      string
+	KeyFile       string
+	LabEnrollment string
 }
 
 func (s *Server) RegisterPlanRoutes(configs []PlanWorkspace) error {
@@ -30,7 +32,8 @@ func (s *Server) RegisterPlanRoutes(configs []PlanWorkspace) error {
 	directories := make(map[string]bool, len(configs))
 	for _, config := range configs {
 		if _, exists := s.readRoutes.workspaces[config.WorkspaceID]; !exists ||
-			!filepath.IsAbs(config.StateDir) || !filepath.IsAbs(config.KeyFile) {
+			!filepath.IsAbs(config.StateDir) || !filepath.IsAbs(config.KeyFile) ||
+			(config.LabEnrollment != "" && !filepath.IsAbs(config.LabEnrollment)) {
 			return ErrInvalidServerConfig
 		}
 		directory, err := filepath.EvalSymlinks(config.StateDir)
@@ -46,6 +49,7 @@ func (s *Server) RegisterPlanRoutes(configs []PlanWorkspace) error {
 	s.jobRoutes.plans = plans
 	s.Handle("POST /api/v1/workspaces/{workspaceId}/plans", PlanCreate, s.readRoutes.workspace(s.jobRoutes.plan))
 	s.Handle("GET /api/v1/workspaces/{workspaceId}/plans/{planId}", WorkspaceRead, s.readRoutes.workspace(s.jobRoutes.getPlan))
+	s.Handle("POST /api/v1/workspaces/{workspaceId}/plans/{planId}/approvals", PlanApprove, s.readRoutes.workspace(s.jobRoutes.approvePlan))
 	return nil
 }
 
@@ -65,6 +69,7 @@ type planJobPayload struct {
 	IntentDigest  [32]byte               `json:"intentDigest"`
 	Snapshots     []planner.PlanSnapshot `json:"snapshots"`
 	MaxAgeSeconds int                    `json:"maxAgeSeconds"`
+	ForApply      bool                   `json:"forApply,omitempty"`
 }
 
 func (routes *jobRoutes) plan(w http.ResponseWriter, r *http.Request, workspace workspaceView) {
@@ -86,20 +91,20 @@ func (routes *jobRoutes) plan(w http.ResponseWriter, r *http.Request, workspace 
 		writeProblem(w, correlation, http.StatusBadRequest, "invalid_request")
 		return
 	}
+	mode := "preview"
 	if request.Mode != nil {
-		var mode string
 		if err := json.Unmarshal(request.Mode, &mode); err != nil || (mode != "preview" && mode != "for-apply") {
 			writeProblem(w, correlation, http.StatusBadRequest, "invalid_request")
 			return
 		}
-		if mode == "for-apply" {
-			writeProblem(w, correlation, http.StatusUnprocessableEntity, "unsupported_feature")
-			return
-		}
 	}
 	routes.submit(w, r, workspace, state.JobPlan, request.Revision, digest, func() (any, error) {
+		forApply := mode == "for-apply"
+		if forApply && (routes.plans[workspace.metadata.ID].LabEnrollment == "" || len(request.SnapshotIDs) != 1) {
+			return nil, app.ErrLabApplyScope
+		}
 		snapshots, err := routes.selectSnapshots(r.Context(), workspace, request.SnapshotIDs)
-		return planJobPayload{IntentDigest: workspace.digest, Snapshots: snapshots, MaxAgeSeconds: age}, err
+		return planJobPayload{IntentDigest: workspace.digest, Snapshots: snapshots, MaxAgeSeconds: age, ForApply: forApply}, err
 	})
 }
 
@@ -157,10 +162,21 @@ func (routes *jobRoutes) runPlan(ctx context.Context, work state.JobWork, worksp
 	for _, snapshot := range payload.Snapshots {
 		ids = append(ids, snapshot.ID)
 	}
-	view, err := workspace.prepared.PreviewPlan(ctx, app.PlanningRequest{
+	request := app.PlanningRequest{
 		StateDir: config.StateDir, KeyFile: config.KeyFile, SnapshotIDs: ids,
 		MaxAge: time.Duration(payload.MaxAgeSeconds) * time.Second,
-	}, time.Now().UTC())
+	}
+	now := time.Now().UTC()
+	var view app.PlanView
+	var err error
+	if payload.ForApply {
+		if config.LabEnrollment == "" {
+			return state.JobOutcome{State: state.JobFailed, ProblemCode: "unsupported_feature"}, nil
+		}
+		view, err = workspace.prepared.IssueLabPlan(ctx, app.LabPlanRequest{PlanningRequest: request, Enrollment: config.LabEnrollment}, now)
+	} else {
+		view, err = workspace.prepared.PreviewPlan(ctx, request, now)
+	}
 	switch {
 	case errors.Is(err, app.ErrMissingObservation):
 		return state.JobOutcome{State: state.JobFailed, ProblemCode: "not_found"}, nil
@@ -168,6 +184,8 @@ func (routes *jobRoutes) runPlan(ctx context.Context, work state.JobWork, worksp
 		return state.JobOutcome{State: state.JobFailed, ProblemCode: "plan_stale"}, nil
 	case errors.Is(err, state.ErrBusy):
 		return state.JobOutcome{State: state.JobFailed, ProblemCode: "workspace_locked"}, nil
+	case errors.Is(err, app.ErrLabApplyScope), errors.Is(err, preflight.ErrUnsafe), errors.Is(err, state.ErrUnsupportedPlatform):
+		return state.JobOutcome{State: state.JobFailed, ProblemCode: "unsupported_feature"}, nil
 	case err != nil:
 		return state.JobOutcome{}, err
 	}
@@ -211,16 +229,28 @@ func (routes *jobRoutes) getPlan(w http.ResponseWriter, r *http.Request, workspa
 		writeProblem(w, CorrelationID(r.Context()), http.StatusBadRequest, "invalid_request")
 		return
 	}
-	data, err := routes.store.PlanPreview(r.Context(), workspace.metadata.ID, id)
+	view, _, err := routes.loadPlan(r.Context(), workspace, id)
 	if err != nil {
-		writeJobError(w, r, err)
-		return
-	}
-	var view app.PlanView
-	if err := json.Unmarshal([]byte(data), &view); err != nil {
 		writeJobError(w, r, err)
 		return
 	}
 	view.Expired = !time.Now().Before(view.Plan.ExpiresAt)
 	writeJSON(w, view)
+}
+
+func (routes *jobRoutes) loadPlan(ctx context.Context, workspace workspaceView, id string) (app.PlanView, string, error) {
+	data, revision, err := routes.store.PlanPreview(ctx, workspace.metadata.ID, id)
+	if err != nil {
+		return app.PlanView{}, "", err
+	}
+	var view app.PlanView
+	err = json.Unmarshal([]byte(data), &view)
+	if err != nil {
+		return app.PlanView{}, "", err
+	}
+	encodedID, err := view.ID.MarshalText()
+	if err != nil || string(encodedID) != id || view.Plan.Binding.Workspace.Name != workspace.metadata.Name {
+		return app.PlanView{}, "", state.ErrCorrupt
+	}
+	return view, revision, nil
 }
