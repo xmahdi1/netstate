@@ -108,6 +108,17 @@ curl -i "$api/workspaces/$workspace_id/plans/$plan_id/approvals" \
 
 Expect `201` with the approval ID and expiry. A preview cannot be approved. High-risk changes need `allowHighRisk: true`. Applying a plan needs a valid approval and separate apply permission.
 
+For the enrolled Linux lab workflow, submit the approved change with an operator token. Use the approval ID from the previous response.
+
+```sh
+curl -i "$api/workspaces/$workspace_id/plans/$plan_id/applies" \
+  -H "Authorization: Bearer $NETSTATE_OPERATOR_TOKEN" \
+  -H "Idempotency-Key: apply-transit-1" \
+  --json "{\"planId\":\"$plan_id\",\"approvalId\":\"$approval_id\"}"
+```
+
+Follow `Location` and check the job state and its run journal.
+
 An accepted apply binds the approval to one job. If you lose the response, resend the same request with the same idempotency key to find that job. For another attempt, prepare and approve a new plan.
 
 If a write may have run and its result is unknown, the job reports `needs_intervention`. Inspect the run and resolve its outcome before attempting another change. Canceling a job stops future dispatch at safe boundaries. Use a separately approved recovery plan when compensation is available.

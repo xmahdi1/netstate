@@ -107,6 +107,9 @@ func TestRestartRetainsInterruptedApplyAndQueuedJobs(t *testing.T) {
 			t.Fatalf("claim = %+v, %v", work, err)
 		}
 	}
+	if err := queue.AttachRun(t.Context(), apply.WorkspaceID, apply.ID, 7); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := queue.CancelJob(t.Context(), apply.WorkspaceID, apply.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +118,7 @@ func TestRestartRetainsInterruptedApplyAndQueuedJobs(t *testing.T) {
 	}
 	queue = openJobFixture(t, path)
 	applyJob, err := queue.EnqueueApply(t.Context(), apply, applyClaim(approval))
-	if err != nil || applyJob.State != JobNeedsIntervention || applyJob.ProblemCode != "outcome_unknown" {
+	if err != nil || applyJob.State != JobNeedsIntervention || applyJob.ProblemCode != "outcome_unknown" || applyJob.RunID != 7 {
 		t.Fatalf("replayed interrupted apply = %+v, %v", applyJob, err)
 	}
 	compileJob, err := queue.Job(t.Context(), compile.WorkspaceID, compile.ID)

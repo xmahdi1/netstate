@@ -42,6 +42,8 @@ type Options struct {
 	// Independent must establish that both targets can change concurrently
 	// given their topology. Missing evidence keeps the targets in separate batches.
 	Independent func(a, b intent.ResourceID) bool
+	// RecordRun links the journal to an external durable job before dispatch.
+	RecordRun func(context.Context, state.RunID) error
 }
 
 type Runner struct {
@@ -103,6 +105,11 @@ func (r *Runner) dispatchSchedule(ctx context.Context, run state.ExecutionRun, s
 	}
 	if err := run.Prepare(ctx, intents); err != nil {
 		return false, errors.Join(ErrJournal, err)
+	}
+	if r.options.RecordRun != nil {
+		if err := r.options.RecordRun(ctx, run.ID()); err != nil {
+			return false, errors.Join(ErrJournal, err)
+		}
 	}
 
 	dispatch, stop := context.WithDeadline(ctx, validUntil)

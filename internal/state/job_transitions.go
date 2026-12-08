@@ -107,6 +107,28 @@ func (s *JobStore) FinishJob(ctx context.Context, workspaceID, id string, outcom
 	})
 }
 
+// AttachRun records the execution journal before the worker dispatches writes.
+func (s *JobStore) AttachRun(ctx context.Context, workspaceID, id string, run RunID) error {
+	if run <= 0 {
+		return ErrInvalidRecord
+	}
+	return s.store.Update(ctx, func(w *Write) error {
+		result, err := w.tx.ExecContext(ctx, `UPDATE job SET run_id = ? WHERE workspace_id = ? AND id = ?
+			AND kind = 'apply' AND state = 'running' AND (run_id = 0 OR run_id = ?)`, run, workspaceID, id, run)
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if count != 1 {
+			return ErrConflict
+		}
+		return nil
+	})
+}
+
 func (outcome JobOutcome) valid() bool {
 	if outcome.RunID < 0 || (outcome.Output != "" && !json.Valid([]byte(outcome.Output))) ||
 		(outcome.PlanID != "" && !planIDPattern.MatchString(outcome.PlanID)) {
@@ -135,6 +157,12 @@ func (w *Write) job(workspaceID, id string) (Job, error) {
 }
 
 func transitionJob(w *Write, job Job, outcome JobOutcome) (Job, error) {
+	if job.RunID != 0 && outcome.RunID != 0 && job.RunID != outcome.RunID {
+		return Job{}, ErrInvalidRecord
+	}
+	if outcome.RunID == 0 {
+		outcome.RunID = job.RunID
+	}
 	now := time.Now().UTC()
 	if now.Before(job.UpdatedAt) {
 		now = job.UpdatedAt

@@ -97,10 +97,10 @@ func (routes *jobRoutes) submit(w http.ResponseWriter, r *http.Request, workspac
 	writeAcceptedJob(w, r, job)
 }
 
-func (routes *jobRoutes) activeActorAllows(work state.JobWork, permission Permission) bool {
+func (routes *jobRoutes) actorAllows(actor, workspaceID string, permission Permission) bool {
 	for _, credential := range routes.authorizer.credentials {
-		if credential.principal.ID() == work.Actor {
-			return credential.principal.Allows(permission, work.WorkspaceID)
+		if credential.principal.ID() == actor {
+			return credential.principal.Allows(permission, workspaceID)
 		}
 	}
 	return false
@@ -113,20 +113,26 @@ func (routes *jobRoutes) runJob(ctx context.Context, work state.JobWork) (state.
 		permission = WorkspaceRead
 	case state.JobPlan:
 		permission = PlanCreate
+	case state.JobApply:
+		permission = PlanApply
 	default:
 		return state.JobOutcome{State: state.JobFailed, ProblemCode: "internal_error"}, nil
 	}
-	if !routes.activeActorAllows(work, permission) {
+	if !routes.actorAllows(work.Actor, work.WorkspaceID, permission) {
 		return state.JobOutcome{State: state.JobFailed, ProblemCode: "forbidden"}, nil
 	}
 	workspace, ok := routes.workspaces[work.WorkspaceID]
 	if !ok {
 		return state.JobOutcome{State: state.JobFailed, ProblemCode: "not_found"}, nil
 	}
-	if work.Kind == state.JobPlan {
+	switch work.Kind {
+	case state.JobApply:
+		return routes.runApply(ctx, work, workspace)
+	case state.JobPlan:
 		return routes.runPlan(ctx, work, workspace)
+	default:
+		return compileJob(ctx, work, workspace)
 	}
-	return compileJob(ctx, work, workspace)
 }
 
 type jobResult struct {
@@ -233,6 +239,10 @@ func writeJobError(w http.ResponseWriter, r *http.Request, err error) {
 		writeRateLimit(w, correlation, time.Second)
 	case errors.Is(err, state.ErrIdempotencyConflict):
 		writeProblem(w, correlation, http.StatusConflict, "idempotency_conflict")
+	case errors.Is(err, state.ErrJobApprovalConflict):
+		writeProblem(w, correlation, http.StatusConflict, "approval_conflict")
+	case errors.Is(err, state.ErrJobApprovalRequired):
+		writeProblem(w, correlation, http.StatusForbidden, "approval_required")
 	case errors.Is(err, state.ErrNotFound):
 		writeProblem(w, correlation, http.StatusNotFound, "not_found")
 	case errors.Is(err, app.ErrLabApplyScope):
