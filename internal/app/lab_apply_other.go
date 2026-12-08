@@ -37,6 +37,10 @@ func (s Service) PlanLabRecovery(context.Context, LabRecoveryRequest, string, ti
 	return PlanView{}, state.ErrUnsupportedPlatform
 }
 
+func (p PreparedWorkspace) IssueLabRecovery(context.Context, LabPlanRequest, state.RunID, time.Time) (PlanView, error) {
+	return PlanView{}, state.ErrUnsupportedPlatform
+}
+
 func (s Service) ReconcileLab(context.Context, LabReconcileRequest) (LabApplyView, error) {
 	return LabApplyView{}, state.ErrUnsupportedPlatform
 }

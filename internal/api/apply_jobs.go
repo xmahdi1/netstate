@@ -56,6 +56,9 @@ func (routes *jobRoutes) admitApply(ctx context.Context, workspace workspaceView
 	if err != nil {
 		return state.Job{}, err
 	}
+	if view.Plan.Recovery != nil && !routes.actorAllows(submission.Actor, submission.WorkspaceID, RunRecover) {
+		return state.Job{}, preflight.ErrAuthorization
+	}
 	_, err = routes.applyApproval(ctx, workspace, request, view, policy)
 	if err != nil {
 		return state.Job{}, err
@@ -78,7 +81,7 @@ func (routes *jobRoutes) currentApplyPlan(ctx context.Context, workspace workspa
 	if view.Plan.PreviewOnly || len(view.Plan.Blockers) != 0 || len(view.Plan.Changes) == 0 {
 		return app.PlanView{}, "", preflight.ErrPreview
 	}
-	if routes.plans[workspace.metadata.ID].LabEnrollment == "" || view.Plan.Recovery != nil {
+	if routes.plans[workspace.metadata.ID].LabEnrollment == "" {
 		return app.PlanView{}, "", app.ErrLabApplyScope
 	}
 	policy, err := view.Plan.Binding.PolicyDigest.MarshalText()
@@ -125,14 +128,23 @@ func (routes *jobRoutes) runApply(ctx context.Context, work state.JobWork, works
 		return state.JobOutcome{State: state.JobFailed, ProblemCode: "approval_conflict"}, nil
 	}
 	config := routes.plans[work.WorkspaceID]
+	if view.Plan.Recovery != nil && !routes.actorAllows(work.Actor, work.WorkspaceID, RunRecover) {
+		return state.JobOutcome{State: state.JobFailed, ProblemCode: "forbidden"}, nil
+	}
+	source, err := routes.recoverySource(ctx, workspace, view)
+	if err != nil {
+		return applyOutcome(app.LabApplyView{}, err)
+	}
 	applied, err := workspace.prepared.ApplyApprovedLabPlan(ctx, app.LabPlanRequest{
-		PlanningRequest: app.PlanningRequest{StateDir: config.StateDir, KeyFile: config.KeyFile}, Enrollment: config.LabEnrollment,
+		PlanningRequest: app.PlanningRequest{StateDir: config.StateDir, KeyFile: config.KeyFile},
+		Enrollment:      config.LabEnrollment, RecoverySource: source,
 	}, view, app.LabExecutionApproval{
 		ExpiresAt: approval.ExpiresAt, AllowHighRisk: approval.AllowHighRisk,
 		Authorize: func(ctx context.Context, request preflight.Authorization) error {
 			if request.PlanID != view.ID || request.Policy != view.Plan.Binding.PolicyDigest ||
 				!routes.actorAllows(approval.Actor, work.WorkspaceID, PlanApprove) ||
-				!routes.actorAllows(work.Actor, work.WorkspaceID, PlanApply) {
+				!routes.actorAllows(work.Actor, work.WorkspaceID, PlanApply) ||
+				(view.Plan.Recovery != nil && !routes.actorAllows(work.Actor, work.WorkspaceID, RunRecover)) {
 				return preflight.ErrAuthorization
 			}
 			return ctx.Err()
@@ -151,11 +163,14 @@ func applyOutcome(view app.LabApplyView, err error) (state.JobOutcome, error) {
 		outcome.State, outcome.ProblemCode = state.JobSucceeded, ""
 	case errors.Is(err, execution.ErrReobserve):
 		outcome.State, outcome.ProblemCode = state.JobNeedsIntervention, "outcome_unknown"
+	case errors.Is(err, execution.ErrManualRecovery):
+		outcome.State, outcome.ProblemCode = state.JobNeedsIntervention, "recovery_required"
 	case errors.Is(err, preflight.ErrAuthorization):
 		outcome.ProblemCode = "forbidden"
 	case errors.Is(err, preflight.ErrApproval), errors.Is(err, state.ErrJobApprovalConflict):
 		outcome.ProblemCode = "approval_conflict"
-	case errors.Is(err, planner.ErrStalePlan), errors.Is(err, app.ErrStaleObservation), errors.Is(err, preflight.ErrObservation):
+	case errors.Is(err, planner.ErrStalePlan), errors.Is(err, planner.ErrPlanMismatch),
+		errors.Is(err, app.ErrStaleObservation), errors.Is(err, preflight.ErrObservation):
 		outcome.ProblemCode = "plan_stale"
 	case errors.Is(err, state.ErrNotFound), errors.Is(err, app.ErrMissingObservation):
 		outcome.ProblemCode = "not_found"

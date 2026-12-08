@@ -51,6 +51,7 @@ func (s *Server) RegisterPlanRoutes(configs []PlanWorkspace) error {
 	s.Handle("GET /api/v1/workspaces/{workspaceId}/plans/{planId}", WorkspaceRead, s.readRoutes.workspace(s.jobRoutes.getPlan))
 	s.Handle("POST /api/v1/workspaces/{workspaceId}/plans/{planId}/approvals", PlanApprove, s.readRoutes.workspace(s.jobRoutes.approvePlan))
 	s.Handle("POST /api/v1/workspaces/{workspaceId}/plans/{planId}/applies", PlanApply, s.readRoutes.workspace(s.jobRoutes.applyPlan))
+	s.Handle("POST /api/v1/workspaces/{workspaceId}/runs/{runId}/recovery-plans", RunRecover, s.readRoutes.workspace(s.jobRoutes.recoveryPlan))
 	return nil
 }
 
@@ -99,7 +100,7 @@ func (routes *jobRoutes) plan(w http.ResponseWriter, r *http.Request, workspace 
 			return
 		}
 	}
-	routes.submit(w, r, workspace, state.JobPlan, request.Revision, digest, func() (any, error) {
+	routes.submit(w, r, workspace, state.JobPlan, "", request.Revision, digest, func() (any, error) {
 		forApply := mode == "for-apply"
 		if forApply && (routes.plans[workspace.metadata.ID].LabEnrollment == "" || len(request.SnapshotIDs) != 1) {
 			return nil, app.ErrLabApplyScope
@@ -193,6 +194,10 @@ func (routes *jobRoutes) runPlan(ctx context.Context, work state.JobWork, worksp
 	if !samePlanSnapshots(view.Plan.Binding, payload.Snapshots) {
 		return state.JobOutcome{State: state.JobFailed, ProblemCode: "plan_stale"}, nil
 	}
+	return completedPlan(view)
+}
+
+func completedPlan(view app.PlanView) (state.JobOutcome, error) {
 	data, err := json.Marshal(view)
 	if err != nil {
 		return state.JobOutcome{}, err

@@ -16,7 +16,7 @@ import (
 )
 
 func testApprovedApply(t *testing.T, fixture approvalWorkspace, server http.Handler, tokens approvalTokens,
-	view app.PlanView, approvalID string, ip func(...string) []byte) {
+	view app.PlanView, approvalID string, ip func(...string) []byte) app.HistoryRun {
 	t.Helper()
 	planID, _ := approvalPath(t, view)
 	path := plans + "/" + planID + "/applies"
@@ -24,19 +24,6 @@ func testApprovedApply(t *testing.T, fixture approvalWorkspace, server http.Hand
 	call(t, server, tokens.approver, path, "apply-1", body, http.StatusForbidden)
 	call(t, server, tokens.operator, path, "apply-missing",
 		fmt.Sprintf(`{"planId":%q,"approvalId":"7c7bf529-360f-4d3e-83c9-000000000001"}`, planID), http.StatusNotFound)
-
-	snapshot := view.Plan.Binding.Targets[0].Snapshots[0].ID
-	secondLocation := call(t, server, tokens.planner, plans, "second-plan",
-		fmt.Sprintf(`{"revision":"rev-1","snapshotIds":[%d],"mode":"for-apply"}`, snapshot),
-		http.StatusAccepted).Header().Get("Location")
-	secondPlan := waitForPlan(t, server, tokens.planner, secondLocation)
-	secondID, secondPath := approvalPath(t, secondPlan)
-	var secondApproval struct{ ID string }
-	approved := call(t, server, tokens.approver, secondPath, "approve-second",
-		fmt.Sprintf(`{"planId":%q,"allowHighRisk":true}`, secondID), http.StatusCreated)
-	if err := json.Unmarshal(approved.Body.Bytes(), &secondApproval); err != nil || secondApproval.ID == "" {
-		t.Fatalf("second approval = %s, %v", approved.Body, err)
-	}
 
 	prepared, err := fixture.service.PrepareWorkspace(t.Context(), fixture.revision.Manifest)
 	if err != nil {
@@ -71,6 +58,22 @@ func testApprovedApply(t *testing.T, fixture approvalWorkspace, server http.Hand
 		t.Fatalf("apply job did not retain the exact journal: %+v", finished)
 	}
 	expectMTU(t, ip, 1450)
+	return run
+}
+
+func testStaleApply(t *testing.T, server http.Handler, tokens approvalTokens, snapshot int64, ip func(...string) []byte) {
+	t.Helper()
+	secondLocation := call(t, server, tokens.planner, plans, "second-plan",
+		fmt.Sprintf(`{"revision":"rev-1","snapshotIds":[%d],"mode":"for-apply"}`, snapshot),
+		http.StatusAccepted).Header().Get("Location")
+	secondPlan := waitForPlan(t, server, tokens.planner, secondLocation)
+	secondID, secondPath := approvalPath(t, secondPlan)
+	var secondApproval struct{ ID string }
+	approved := call(t, server, tokens.approver, secondPath, "approve-second",
+		fmt.Sprintf(`{"planId":%q,"allowHighRisk":true}`, secondID), http.StatusCreated)
+	if err := json.Unmarshal(approved.Body.Bytes(), &secondApproval); err != nil || secondApproval.ID == "" {
+		t.Fatalf("second approval = %s, %v", approved.Body, err)
+	}
 	stale := call(t, server, tokens.operator, plans+"/"+secondID+"/applies", "apply-stale",
 		fmt.Sprintf(`{"planId":%q,"approvalId":%q}`, secondID, secondApproval.ID),
 		http.StatusAccepted).Header().Get("Location")

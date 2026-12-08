@@ -91,10 +91,14 @@ func (routes *jobRoutes) recordPlanApproval(r *http.Request, workspace workspace
 	if config.LabEnrollment == "" || len(targets) != 1 || len(targets[0].Snapshots) != 1 {
 		return state.JobApproval{}, app.ErrLabApplyScope
 	}
+	source, err := routes.recoverySource(ctx, workspace, view)
+	if err != nil {
+		return state.JobApproval{}, err
+	}
 	if err := workspace.prepared.ApproveLabPlan(ctx, app.LabPlanRequest{
 		PlanningRequest: app.PlanningRequest{StateDir: config.StateDir, KeyFile: config.KeyFile,
 			SnapshotIDs: []int64{targets[0].Snapshots[0].ID}, MaxAge: app.LabPlanMaxAge},
-		Enrollment: config.LabEnrollment,
+		Enrollment: config.LabEnrollment, RecoverySource: source,
 	}, view, submission.Approval.AllowHighRisk, now); err != nil {
 		return state.JobApproval{}, err
 	}
@@ -114,7 +118,7 @@ func (routes *jobRoutes) recordPlanApproval(r *http.Request, workspace workspace
 func writeApprovalError(w http.ResponseWriter, r *http.Request, err error) {
 	correlation := CorrelationID(r.Context())
 	switch {
-	case errors.Is(err, planner.ErrStalePlan), errors.Is(err, app.ErrStaleObservation):
+	case errors.Is(err, planner.ErrStalePlan), errors.Is(err, planner.ErrPlanMismatch), errors.Is(err, app.ErrStaleObservation):
 		writeProblem(w, correlation, http.StatusConflict, "plan_stale")
 	case errors.Is(err, preflight.ErrApproval):
 		writeProblem(w, correlation, http.StatusConflict, "approval_conflict")

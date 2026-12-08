@@ -93,7 +93,8 @@ func (s *JobStore) FinishJob(ctx context.Context, workspaceID, id string, outcom
 		if err != nil {
 			return err
 		}
-		if (outcome.PlanID != "") != (job.Kind == JobPlan && outcome.State == JobSucceeded) {
+		producesPlan := job.Kind == JobPlan || job.Kind == JobRecoveryPlan
+		if (outcome.PlanID != "") != (producesPlan && outcome.State == JobSucceeded) {
 			return ErrInvalidRecord
 		}
 		switch {

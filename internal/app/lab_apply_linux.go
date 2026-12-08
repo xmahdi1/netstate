@@ -248,7 +248,7 @@ func (p PreparedWorkspace) ApproveLabPlan(ctx context.Context, req LabPlanReques
 	if view.Plan.PreviewOnly {
 		return preflight.ErrPreview
 	}
-	if view.Plan.Recovery != nil {
+	if (view.Plan.Recovery != nil) != (req.RecoverySource != nil) {
 		return ErrLabApplyScope
 	}
 	candidate, err := p.qualifyLabPlan(ctx, req, now, &view)
@@ -283,7 +283,13 @@ func (p PreparedWorkspace) qualifyLabPlan(ctx context.Context, req LabPlanReques
 			return labPlanCandidate{}, planner.ErrStalePlan
 		}
 	}
-	candidate, err := buildLabPlan(ctx, loaded, req, created, expires)
+	var candidate labPlanCandidate
+	if reviewed != nil && reviewed.Plan.Recovery != nil {
+		candidate, err = buildLabRecovery(ctx, loaded, req, reviewed.Plan.Recovery.Run,
+			labPlanFromReview(*req.RecoverySource), created, expires)
+	} else {
+		candidate, err = buildLabPlan(ctx, loaded, req, created, expires)
+	}
 	if err != nil {
 		return labPlanCandidate{}, err
 	}
@@ -304,7 +310,11 @@ func (s Service) ApplyLab(ctx context.Context, req LabApplyRequest, now time.Tim
 	open := func(ctx context.Context, req PlanningRequest, now time.Time) (*planningState, error) {
 		return openPlanningState(ctx, req, now, state.OpenExisting)
 	}
-	return applyLabReview(ctx, req.LabPlanRequest, view, req.SourceArtifact, now,
+	var source labPlanSource
+	if req.SourceArtifact != "" {
+		source = labPlanFile(req.SourceArtifact)
+	}
+	return applyLabReview(ctx, req.LabPlanRequest, view, source, now,
 		LabExecutionApproval{ExpiresAt: view.Plan.ExpiresAt, AllowHighRisk: true}, open)
 }
 
@@ -316,15 +326,19 @@ func (p PreparedWorkspace) ApplyApprovedLabPlan(ctx context.Context, req LabPlan
 	open := func(ctx context.Context, req PlanningRequest, now time.Time) (*planningState, error) {
 		return openPlanningWorkspace(ctx, req, now, state.OpenExisting, p.registry, p.workspace.Desired)
 	}
-	return applyLabReview(ctx, req, view, "", now, approval, open)
+	var source labPlanSource
+	if req.RecoverySource != nil {
+		source = labPlanFromReview(*req.RecoverySource)
+	}
+	return applyLabReview(ctx, req, view, source, now, approval, open)
 }
 
-func applyLabReview(ctx context.Context, req LabPlanRequest, view PlanView, sourcePath string, now time.Time,
+func applyLabReview(ctx context.Context, req LabPlanRequest, view PlanView, sourcePlan labPlanSource, now time.Time,
 	approval LabExecutionApproval, open func(context.Context, PlanningRequest, time.Time) (*planningState, error)) (LabApplyView, error) {
 	if view.Plan.PreviewOnly {
 		return LabApplyView{}, preflight.ErrPreview
 	}
-	if (view.Plan.Recovery != nil) != (sourcePath != "") {
+	if (view.Plan.Recovery != nil) != (sourcePlan != nil) {
 		return LabApplyView{}, fmt.Errorf("%w: recovery requires the original file with --source-plan", preflight.ErrApproval)
 	}
 	if view.ID == (planner.PlanDigest{}) || view.Expired || !now.Before(view.Plan.ExpiresAt) || now.Before(view.Plan.CreatedAt) {
@@ -360,7 +374,7 @@ func applyLabReview(ctx context.Context, req LabPlanRequest, view PlanView, sour
 	var native map[planner.Field][]driver.NativeOperation
 	if source := view.Plan.Recovery; source != nil {
 		var recovered execution.RecoveryPlan
-		recovered, err = target.buildRecovery(prepare, loaded, source.Run, sourcePath, key, view.Plan.CreatedAt, view.Plan.ExpiresAt)
+		recovered, err = target.buildRecovery(prepare, loaded, source.Run, sourcePlan, key, view.Plan.CreatedAt, view.Plan.ExpiresAt)
 		artifact, inputs, native = recovered.Artifact, recovered.Inputs, recovered.Native
 	} else {
 		artifact, inputs, native, err = target.buildPlan(prepare, loaded, req.SnapshotIDs, key, view.Plan.CreatedAt, view.Plan.ExpiresAt)
