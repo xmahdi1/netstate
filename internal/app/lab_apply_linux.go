@@ -209,17 +209,88 @@ func (s Service) PlanLab(ctx context.Context, req LabPlanRequest, path string, n
 		return PlanView{}, err
 	}
 	defer loaded.close()
-	target, err := newLabApplyTarget(ctx, loaded, req.Enrollment)
+	candidate, err := buildLabPlan(ctx, loaded, req, now, loaded.expires)
 	if err != nil {
 		return PlanView{}, err
+	}
+	return savePlanView(ctx, candidate.artifact, path)
+}
+
+type labPlanCandidate struct {
+	artifact planner.PlanArtifact
+	registry driver.Registry
+	target   *labApplyTarget
+}
+
+func buildLabPlan(ctx context.Context, loaded *planningState, req LabPlanRequest, created, expires time.Time) (labPlanCandidate, error) {
+	target, err := newLabApplyTarget(ctx, loaded, req.Enrollment)
+	if err != nil {
+		return labPlanCandidate{}, err
 	}
 	key := loaded.planKey()
 	defer clear(key[:])
-	artifact, _, _, err := target.buildPlan(ctx, loaded, req.SnapshotIDs, key, now, loaded.expires)
+	artifact, _, _, err := target.buildPlan(ctx, loaded, req.SnapshotIDs, key, created, expires)
+	return labPlanCandidate{artifact: artifact, registry: loaded.registry, target: target}, err
+}
+
+// IssueLabPlan applies the same qualification as the CLI using a stored revision.
+func (p PreparedWorkspace) IssueLabPlan(ctx context.Context, req LabPlanRequest, now time.Time) (PlanView, error) {
+	candidate, err := p.qualifyLabPlan(ctx, req, now, nil)
 	if err != nil {
 		return PlanView{}, err
 	}
-	return savePlanView(ctx, artifact, path)
+	return savePlanView(ctx, candidate.artifact, "")
+}
+
+// ApproveLabPlan reconstructs the exact reviewed plan before applying the
+// preflight gate's approval policy. It never dispatches an operation.
+func (p PreparedWorkspace) ApproveLabPlan(ctx context.Context, req LabPlanRequest, view PlanView, allowHighRisk bool, now time.Time) error {
+	if view.Plan.PreviewOnly {
+		return preflight.ErrPreview
+	}
+	if view.Plan.Recovery != nil {
+		return ErrLabApplyScope
+	}
+	candidate, err := p.qualifyLabPlan(ctx, req, now, &view)
+	if err != nil {
+		return err
+	}
+	gate, err := preflight.New(candidate.registry, candidate.target, candidate.target, 10*time.Second)
+	if err != nil {
+		return err
+	}
+	_, err = gate.Approve(ctx, candidate.artifact, preflight.ApprovalRequest{
+		Actor: candidate.target.actor, ConfirmedPlanID: view.ID, ExpiresAt: view.Plan.ExpiresAt, AllowHighRisk: allowHighRisk,
+	})
+	return err
+}
+
+func (p PreparedWorkspace) qualifyLabPlan(ctx context.Context, req LabPlanRequest, now time.Time, reviewed *PlanView) (labPlanCandidate, error) {
+	if req.MaxAge <= 0 || req.MaxAge > LabPlanMaxAge || len(req.SnapshotIDs) != 1 {
+		return labPlanCandidate{}, ErrLabApplyScope
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	loaded, err := openPlanningWorkspace(ctx, req.PlanningRequest, now, state.OpenReadOnly, p.registry, p.workspace.Desired)
+	if err != nil {
+		return labPlanCandidate{}, err
+	}
+	defer loaded.close()
+	created, expires := now, loaded.expires
+	if reviewed != nil {
+		created, expires = reviewed.Plan.CreatedAt, reviewed.Plan.ExpiresAt
+		if !now.Before(expires) || expires.After(loaded.expires) {
+			return labPlanCandidate{}, planner.ErrStalePlan
+		}
+	}
+	candidate, err := buildLabPlan(ctx, loaded, req, created, expires)
+	if err != nil {
+		return labPlanCandidate{}, err
+	}
+	if reviewed != nil && candidate.artifact.ID() != reviewed.ID {
+		return labPlanCandidate{}, planner.ErrStalePlan
+	}
+	return candidate, nil
 }
 
 func (s Service) ApplyLab(ctx context.Context, req LabApplyRequest, now time.Time) (LabApplyView, error) {

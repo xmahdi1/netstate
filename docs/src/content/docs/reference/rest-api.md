@@ -95,9 +95,18 @@ curl -sS "$api/workspaces/$workspace_id/plans/$plan_id" \
   -H "Authorization: Bearer $NETSTATE_TOKEN"
 ```
 
-This route currently supports preview mode. The server needs access to the workspace's saved observation state and its key file.
+The server needs access to the workspace's saved observation state and its key file. The isolated Linux workflow can also request `for-apply` mode when the server has a matching lab enrollment and one saved snapshot.
 
-Check the target, changes, and blockers in the saved plan. A preview has no write authority. Approval records the exact plan ID, and high-risk changes require explicit opt-in. Applying the plan needs a valid approval and a separate apply permission. NetState rechecks the approved state before dispatching.
+Check the target, changes, and blockers in the saved plan. An approver can approve a qualified plan before it expires. Set `allowHighRisk` to true only after reviewing and accepting the plan's risk.
+
+```sh
+curl -i "$api/workspaces/$workspace_id/plans/$plan_id/approvals" \
+  -H "Authorization: Bearer $NETSTATE_APPROVER_TOKEN" \
+  -H "Idempotency-Key: approve-transit-1" \
+  --json "{\"planId\":\"$plan_id\",\"allowHighRisk\":true}"
+```
+
+Expect `201` with the approval ID and expiry. A preview cannot be approved. High-risk changes need `allowHighRisk: true`. Applying a plan needs a valid approval and separate apply permission.
 
 An accepted apply binds the approval to one job. If you lose the response, resend the same request with the same idempotency key to find that job. For another attempt, prepare and approve a new plan.
 

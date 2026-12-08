@@ -235,6 +235,8 @@ func writeJobError(w http.ResponseWriter, r *http.Request, err error) {
 		writeProblem(w, correlation, http.StatusConflict, "idempotency_conflict")
 	case errors.Is(err, state.ErrNotFound):
 		writeProblem(w, correlation, http.StatusNotFound, "not_found")
+	case errors.Is(err, app.ErrLabApplyScope):
+		writeProblem(w, correlation, http.StatusUnprocessableEntity, "unsupported_feature")
 	case errors.Is(err, state.ErrBusy), errors.Is(err, ErrInvalidServerConfig):
 		writeProblem(w, correlation, http.StatusServiceUnavailable, "not_ready")
 	default:

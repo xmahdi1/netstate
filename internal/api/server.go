@@ -82,6 +82,10 @@ func (s *Server) HandleWorkspaceList(handler http.Handler) {
 	s.mux.Handle("GET /api/v1/workspaces", s.authorizer.RequireWorkspaceList(s.limits.wrap(handler)))
 }
 
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mux.ServeHTTP(w, r)
+}
+
 func (s *Server) ListenAndServe() error {
 	if s.http.TLSConfig != nil {
 		return s.http.ListenAndServeTLS("", "")

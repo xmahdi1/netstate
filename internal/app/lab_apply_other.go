@@ -13,6 +13,14 @@ func (s Service) PlanLab(context.Context, LabPlanRequest, string, time.Time) (Pl
 	return PlanView{}, state.ErrUnsupportedPlatform
 }
 
+func (p PreparedWorkspace) IssueLabPlan(context.Context, LabPlanRequest, time.Time) (PlanView, error) {
+	return PlanView{}, state.ErrUnsupportedPlatform
+}
+
+func (p PreparedWorkspace) ApproveLabPlan(context.Context, LabPlanRequest, PlanView, bool, time.Time) error {
+	return state.ErrUnsupportedPlatform
+}
+
 func (s Service) ApplyLab(context.Context, LabApplyRequest, time.Time) (LabApplyView, error) {
 	return LabApplyView{}, state.ErrUnsupportedPlatform
 }
