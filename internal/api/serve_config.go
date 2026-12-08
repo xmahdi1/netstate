@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -38,7 +39,7 @@ type serveWorkspace struct {
 
 // Serve validates operator configuration, keeps state reservations while it
 // serves, and closes the queue and reservations after the server stops.
-func Serve(ctx context.Context, service app.Service, filename string, ready func(string) error) (err error) {
+func Serve(ctx context.Context, service app.Service, filename string, logger *slog.Logger, ready func(string) error) (err error) {
 	config, err := loadServeConfig(filename)
 	if err != nil {
 		return err
@@ -48,7 +49,7 @@ func Serve(ctx context.Context, service app.Service, filename string, ready func
 		return err
 	}
 	server, err := NewServer(ServerConfig{Listen: config.Listen, CertificateFile: config.CertificateFile,
-		PrivateKeyFile: config.PrivateKeyFile}, authorizer)
+		PrivateKeyFile: config.PrivateKeyFile, Logger: logger}, authorizer)
 	if err != nil {
 		return fmt.Errorf("%w: check listen address and TLS files", err)
 	}

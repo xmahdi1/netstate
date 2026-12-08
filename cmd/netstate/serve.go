@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 
 	"github.com/xmahdi1/netstate/internal/api"
 	"github.com/xmahdi1/netstate/internal/app"
@@ -27,7 +28,8 @@ func serveCommand(ctx context.Context, service app.Service, args []string, stdou
 	if *config == "" || flags.NArg() != 0 {
 		return cliError(stderr, exitUsage, errors.New("usage: netstate serve --config FILE"))
 	}
-	err := api.Serve(ctx, service, *config, func(url string) error {
+	logger := slog.New(slog.NewJSONHandler(stderr, nil))
+	err := api.Serve(ctx, service, *config, logger, func(url string) error {
 		_, err := fmt.Fprintln(stdout, "NetState listening on", url)
 		return err
 	})

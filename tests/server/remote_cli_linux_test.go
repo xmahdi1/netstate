@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
@@ -45,9 +46,11 @@ func TestRemoteCLIUsesVerifiedServer(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
+	var serverLog bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&serverLog, nil))
 	ready, done := make(chan string, 1), make(chan error, 1)
 	go func() {
-		done <- api.Serve(ctx, fixture.service, configFile, func(url string) error {
+		done <- api.Serve(ctx, fixture.service, configFile, logger, func(url string) error {
 			ready <- url
 			return nil
 		})
@@ -59,6 +62,10 @@ func TestRemoteCLIUsesVerifiedServer(t *testing.T) {
 			cancel()
 			if err := <-done; err != nil {
 				t.Error(err)
+			}
+			if !strings.Contains(serverLog.String(), `"stage":"tls_handshake"`) ||
+				strings.Contains(serverLog.String(), "127.0.0.1") || strings.Contains(serverLog.String(), fixture.token) {
+				t.Error("TLS failure was missing or included private details in the log")
 			}
 		}()
 	case err := <-done:

@@ -125,7 +125,7 @@ func writeApprovalError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, preflight.ErrPreview):
 		writeProblem(w, correlation, http.StatusUnprocessableEntity, "invalid_intent")
 	case errors.Is(err, preflight.ErrAuthorization):
-		writeProblem(w, correlation, http.StatusForbidden, "forbidden")
+		writeDenial(w, r, http.StatusForbidden, "forbidden")
 	case errors.Is(err, preflight.ErrUnsafe), errors.Is(err, state.ErrUnsupportedPlatform):
 		writeProblem(w, correlation, http.StatusUnprocessableEntity, "unsupported_feature")
 	case errors.Is(err, app.ErrMissingObservation):

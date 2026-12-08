@@ -247,7 +247,7 @@ func writeJobError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, state.ErrJobApprovalConflict):
 		writeProblem(w, correlation, http.StatusConflict, "approval_conflict")
 	case errors.Is(err, state.ErrJobApprovalRequired):
-		writeProblem(w, correlation, http.StatusForbidden, "approval_required")
+		writeDenial(w, r, http.StatusForbidden, "approval_required")
 	case errors.Is(err, state.ErrNotFound):
 		writeProblem(w, correlation, http.StatusNotFound, "not_found")
 	case errors.Is(err, app.ErrLabApplyScope):
